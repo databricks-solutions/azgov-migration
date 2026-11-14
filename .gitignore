@@ -1,0 +1,5 @@
+# IDE settings
+.idea/
+
+# Isaac session config
+.isaac/
