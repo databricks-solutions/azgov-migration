@@ -135,6 +135,13 @@ token = <new-workspace-token>
 > [!WARNING]
 > `~/.databrickscfg` can contain credentials. Keep it out of source control.
 
+> [!IMPORTANT]
+> The exporter and Terraform also read `DATABRICKS_*` environment variables, such as `DATABRICKS_HOST` and
+> `DATABRICKS_WORKSPACE_ID`. These variables can conflict with your profile, and the export then fails or is
+> incomplete. Before you run the exporter or Terraform, unset all `DATABRICKS_*` variables except
+> `DATABRICKS_CONFIG_PROFILE`. To list them, run `env | grep ^DATABRICKS_` (macOS and Linux) or
+> `Get-ChildItem Env:DATABRICKS_*` (PowerShell).
+
 > [!NOTE]
 > OAuth user-to-machine authentication (`databricks auth login`) isn't available in the legacy environment.
 
