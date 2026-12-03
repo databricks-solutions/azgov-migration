@@ -33,15 +33,14 @@ on one machine, then copy the exported directory to another machine for the appl
 The exporter is built into the Databricks Terraform provider binary, so the exporter version is the provider version.
 
 > [!IMPORTANT]
-> Use provider version **1.49.1** for the export. This version has been tested against legacy workspaces. Newer
-> versions haven't been tested against the legacy environment, and version 1.50.0 introduced SDK changes that broke
-> some exporter features in other government environments. See [Known issues](known-issues.md).
+> Use provider version **1.143.0** for the export and the apply. This version has been tested from a legacy
+> workspace to a new workspace. Other versions haven't been tested.
 
-The rest of this guide assumes you have an `exporter` alias that runs `terraform-provider-databricks_v1.49.1 exporter`.
+The rest of this guide assumes you have an `exporter` alias that runs `terraform-provider-databricks_v1.143.0 exporter`.
 
 ### macOS and Linux
 
-Run the [install script](../../examples/03-migrate-workspace-assets/install-exporter.sh). It downloads version 1.49.1
+Run the [install script](../../examples/03-migrate-workspace-assets/install-exporter.sh). It downloads version 1.143.0
 for your platform, verifies the checksum, and prints the alias to add to your shell:
 
 ```sh
@@ -49,10 +48,10 @@ for your platform, verifies the checksum, and prints the alias to add to your sh
 ```
 
 ```text
-Installed the exporter to /Users/you/.databricks-exporter/1.49.1/darwin_arm64/terraform-provider-databricks_v1.49.1
+Installed the exporter to /Users/you/.databricks-exporter/1.143.0/darwin_arm64/terraform-provider-databricks_v1.143.0
 Run this command (or add it to your shell profile) to create the exporter alias:
 
-  alias exporter='/Users/you/.databricks-exporter/1.49.1/darwin_arm64/terraform-provider-databricks_v1.49.1 exporter'
+  alias exporter='/Users/you/.databricks-exporter/1.143.0/darwin_arm64/terraform-provider-databricks_v1.143.0 exporter'
 ```
 
 Use `-a` to choose a different architecture (`darwin_arm64`, `darwin_amd64`, `linux_amd64`, or `linux_arm64`), and `-d`
@@ -60,20 +59,20 @@ to change the install directory.
 
 ### Windows
 
-1. From the [v1.49.1 release](https://github.com/databricks/terraform-provider-databricks/releases/tag/v1.49.1),
-   download `terraform-provider-databricks_1.49.1_windows_amd64.zip` and
-   `terraform-provider-databricks_1.49.1_SHA256SUMS`.
+1. From the [v1.143.0 release](https://github.com/databricks/terraform-provider-databricks/releases/tag/v1.143.0),
+   download `terraform-provider-databricks_1.143.0_windows_amd64.zip` and
+   `terraform-provider-databricks_1.143.0_SHA256SUMS`.
 2. Check that the hash of the zip file matches its entry in `SHA256SUMS`:
 
    ```powershell
-   Get-FileHash .\terraform-provider-databricks_1.49.1_windows_amd64.zip -Algorithm SHA256
+   Get-FileHash .\terraform-provider-databricks_1.143.0_windows_amd64.zip -Algorithm SHA256
    ```
 
-3. Extract the zip file. It contains `terraform-provider-databricks_v1.49.1.exe`.
+3. Extract the zip file. It contains `terraform-provider-databricks_v1.143.0.exe`.
 4. Define an `exporter` function in your PowerShell session (or your PowerShell profile):
 
    ```powershell
-   function exporter { & "C:\path\to\terraform-provider-databricks_v1.49.1.exe" exporter @args }
+   function exporter { & "C:\path\to\terraform-provider-databricks_v1.143.0.exe" exporter @args }
    ```
 
 ### Check the installation
@@ -169,7 +168,7 @@ The `setup-check` directory then contains a `policies.tf` file with any custom c
 
 - [ ] The machine (or machines) can reach the legacy workspace and the new workspace
 - [ ] Terraform is installed and on your `PATH`
-- [ ] Exporter version 1.49.1 is installed, and the `exporter` alias works
+- [ ] Exporter version 1.143.0 is installed, and the `exporter` alias works
 - [ ] Profiles exist for the legacy workspace and the new workspace, and both authenticate as a workspace admin
 
 Next: [Export](02-export.md)

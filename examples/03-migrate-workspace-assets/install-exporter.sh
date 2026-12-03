@@ -5,7 +5,7 @@
 # Usage: ./install-exporter.sh [-v version] [-a architecture] [-d install_dir]
 set -euo pipefail
 
-version="1.49.1"
+version="1.143.0"
 architecture=""
 install_root="${HOME}/.databricks-exporter"
 
