@@ -83,17 +83,62 @@ exporter -h
 
 The command prints the exporter's options. It also prints some `[DEBUG]` lines on startup, which you can ignore.
 
+## Choose the identity for the migration
+
+Run the export and the apply as a dedicated identity, not as a person who uses the legacy workspace. The identity must:
+
+- Be a workspace admin in the legacy workspace and in the new workspace. The exporter exports permissions only when it
+  runs as a workspace admin.
+- Have no objects, grants, or workloads in the legacy workspace. A new identity is best.
+
+The exporter doesn't export the permissions of the identity that runs it. For example, if this identity owns a job or
+has `CAN_USE` on a cluster policy, these grants aren't in the export. The identity that runs the apply creates all
+objects in the new workspace. A job that has no owner in the export gets this identity as its owner, and a job without
+`run_as` runs as its owner.
+
+In the legacy environment, use a Microsoft Entra ID service principal with a client secret. A Databricks-managed
+service principal can't authenticate to the legacy environment, because OAuth and on-behalf-of tokens for service
+principals aren't available there. If you can't use a service principal, use a dedicated admin user with a personal
+access token.
+
+The export contains the identity itself, its group memberships, and its home folder. Remove them before the apply. See
+[Modify the exported Terraform](03-modify.md).
+
 ## Configure authentication
 
-You need workspace admin access to both the legacy workspace and the new workspace. The exporter and Terraform support
-the same [authentication methods](https://registry.terraform.io/providers/databricks/databricks/latest/docs#authentication)
-as the Databricks Terraform provider.
+The exporter and Terraform support the same
+[authentication methods](https://registry.terraform.io/providers/databricks/databricks/latest/docs#authentication) as
+the Databricks Terraform provider.
 
 The simplest approach is to create one configuration profile per workspace in `~/.databrickscfg`, then select a profile
 with the `DATABRICKS_CONFIG_PROFILE` environment variable. Copy each workspace URL from the workspace's **Overview** page
 in the Azure portal.
 
-### Using the Azure CLI (recommended)
+### Using a Microsoft Entra ID service principal (recommended)
+
+Create a client secret for the service principal in Microsoft Entra ID. Add the service principal to each workspace,
+and make it a workspace admin. Then create a profile for each workspace:
+
+```ini
+[legacy]
+host                = https://adb-<workspace-id>.<n>.databricks.azure.us
+auth_type           = azure-client-secret
+azure_tenant_id     = <tenant-id>
+azure_client_id     = <application-id>
+azure_client_secret = <client-secret>
+
+[new]
+host                = https://adb-<workspace-id>.<n>.usgov.databricks.azure.us
+auth_type           = azure-client-secret
+azure_tenant_id     = <tenant-id>
+azure_client_id     = <application-id>
+azure_client_secret = <client-secret>
+```
+
+If the new workspace uses a different Microsoft Entra ID tenant, use a service principal from that tenant in the `new`
+profile.
+
+### Using the Azure CLI
 
 Log in to Azure Government:
 
@@ -147,7 +192,7 @@ token = <new-workspace-token>
 
 ## Verify access
 
-If you have the Databricks CLI installed, check that each profile authenticates as your user:
+If you have the Databricks CLI installed, check that each profile authenticates as the identity for the migration:
 
 ```sh
 databricks current-user me --profile legacy
@@ -176,6 +221,8 @@ The `setup-check` directory then contains a `policies.tf` file with any custom c
 - [ ] The machine (or machines) can reach the legacy workspace and the new workspace
 - [ ] Terraform is installed and on your `PATH`
 - [ ] Exporter version 1.143.0 is installed, and the `exporter` alias works
-- [ ] Profiles exist for the legacy workspace and the new workspace, and both authenticate as a workspace admin
+- [ ] The identity for the migration is a workspace admin in both workspaces, and has no objects, grants, or workloads
+      in the legacy workspace
+- [ ] Profiles exist for the legacy workspace and the new workspace, and both authenticate as this identity
 
 Next: [Export](02-export.md)
