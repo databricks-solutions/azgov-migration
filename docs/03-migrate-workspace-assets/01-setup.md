@@ -98,8 +98,8 @@ objects in the new workspace. A job that has no owner in the export gets this id
 
 In the legacy environment, use a Microsoft Entra ID service principal with a client secret. A Databricks-managed
 service principal can't authenticate to the legacy environment, because OAuth and on-behalf-of tokens for service
-principals aren't available there. If you can't use a service principal, use a dedicated admin user with a personal
-access token.
+principals aren't available there. If you can't use a service principal, use a dedicated admin user with the Azure
+CLI.
 
 The export contains the identity itself, its group memberships, and its home folder. Remove them before the apply. See
 [Modify the exported Terraform](03-modify.md).
@@ -164,18 +164,6 @@ auth_type = azure-cli
 
 The Azure CLI uses one cloud at a time. To switch back to Azure Commercial later, run
 `az cloud set --name AzureCloud`.
-
-### Using personal access tokens
-
-```ini
-[legacy]
-host  = https://adb-<workspace-id>.<n>.databricks.azure.us
-token = <legacy-workspace-token>
-
-[new]
-host  = https://adb-<workspace-id>.<n>.usgov.databricks.azure.us
-token = <new-workspace-token>
-```
 
 > [!WARNING]
 > `~/.databrickscfg` can contain credentials. Keep it out of source control.
