@@ -23,6 +23,41 @@ workspace. Configure the settings of the new workspace separately.
 
 The exporter adds each service in `-listing` to `-services`, so omit the two services from both options.
 
+## Decide which clusters to export
+
+The command above exports every all-purpose cluster in the legacy workspace. Before you run it, decide which clusters
+you want in the new workspace. Many legacy clusters use node types, access modes, or Databricks Runtime versions that
+the new workspace doesn't support, so each exported cluster needs changes before the apply. See
+[Modify the exported Terraform](03-modify.md).
+
+| Cluster type | Recommendation |
+|---|---|
+| Job clusters (defined in a job's `new_cluster` or `job_cluster`) | Export them with the job. They're part of the job definition, not separate clusters. |
+| All-purpose clusters that jobs use (`existing_cluster_id`) | Export them, or change the jobs to use job clusters. A job cluster starts for each run and costs less than an all-purpose cluster. |
+| Shared team clusters | Export them if the team wants the same configuration in the new workspace. You already need to update their node types and access modes, as you do for job clusters. |
+| Personal and inactive clusters | Don't export them. Users can create new clusters in the new workspace from a cluster policy. |
+
+To export only the clusters that other exported objects use, such as jobs that use `existing_cluster_id`, remove
+`compute` from `-listing` and keep it in `-services`:
+
+```sh
+DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf,-compute -services=all,-settings,-wsconf -directory=export
+```
+
+The exporter then doesn't list clusters, but it still exports a cluster that an exported object refers to.
+
+Other options that limit the export:
+
+- `-last-active-days=<n>` skips clusters and jobs that haven't been active in the last `n` days.
+- `-excludeRegex=<regex>` skips resources whose names match the regex. Not every resource type supports it, so check
+  the export for the resources that you expect to skip.
+
+To find the jobs that use an all-purpose cluster after the export, search the exported files:
+
+```sh
+grep -l existing_cluster_id export/*.tf
+```
+
 ## What to expect
 
 - The export can take several minutes, even for a small workspace.
