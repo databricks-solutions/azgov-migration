@@ -42,13 +42,22 @@ A workspace migration has five stages:
 
 1. **Prepare the legacy workspace.** Clean up assets you don't need, assess dependencies and permissions, upgrade jobs
    to Databricks Runtime 13.3 LTS or above, move artifacts out of DBFS, and move tables to external storage. None of
-   this depends on the new environment, so it can start right away.
+   this depends on the new environment, so it can start right away. To take an inventory of the workspace, run the
+   exporter against it (see [Export the legacy workspace](docs/03-migrate-workspace-assets/02-export.md)), and
+   review the clusters, jobs, mounts, init scripts, and table locations in the export. You can also try the
+   [UCX](https://github.com/databrickslabs/ucx) assessment, which reports cluster and code compatibility with Unity
+   Catalog, but UCX doesn't support Azure Government and needs a SQL warehouse in the legacy workspace. Test it in a
+   non-production legacy workspace first.
 2. **Provision the new workspace.** Deploy the new workspace, its networking, and Unity Catalog. Then expose the
    artifacts you moved out of DBFS as a Unity Catalog volume, so migrated code can reference them.
 3. **Migrate workspace assets.** Export assets from the legacy workspace as Terraform code, modify the code for the new
    environment, and apply it to the new workspace.
-4. **Migrate data to Unity Catalog.** Register external tables in Unity Catalog, then convert them to managed tables.
-   Update code to reference the Unity Catalog assets.
+4. **Migrate data to Unity Catalog.** Create storage credentials and external locations for the table storage,
+   register the external tables in Unity Catalog, and grant access to them. Then convert the tables to managed tables,
+   and update code to reference the Unity Catalog assets. The exporter doesn't do any of this, so use other tooling.
+   You can start this stage before stage 3: register the tables before you apply jobs that read them, so you can
+   validate the jobs right away. Tools that migrate tables in place, such as UCX, expect the Hive metastore and Unity
+   Catalog in the same workspace. They can't move tables from the legacy environment to the new environment.
 5. **Validate and cut over.** Validate all critical workloads in the new workspace before cutting over and
    decommissioning the legacy workspace.
 
