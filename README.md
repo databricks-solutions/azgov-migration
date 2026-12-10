@@ -66,7 +66,25 @@ to.
 
 ## Repository contents
 
-Detailed guides for each migration stage will be added to this repository and linked here.
+Guides are organized by migration stage. Guides for the other stages will be added and linked here.
+
+**Stage 3: Migrate workspace assets**
+
+1. [Set up your environment](docs/03-migrate-workspace-assets/01-setup.md): Choose where to run the tools, install
+   the exporter, choose the identity for the migration, and configure authentication.
+2. [Export the legacy workspace](docs/03-migrate-workspace-assets/02-export.md): Run the exporter against the legacy
+   workspace.
+3. [Modify the exported Terraform](docs/03-migrate-workspace-assets/03-modify.md): Prepare the exported code for the
+   new environment.
+
+**Examples**
+
+- [`install-exporter.sh`](examples/03-migrate-workspace-assets/install-exporter.sh): Installs a pinned exporter
+  version and verifies its checksum.
+- [`node-type-mapping.example.json`](examples/03-migrate-workspace-assets/node-type-mapping.example.json): A starting
+  point for mapping legacy node types to node types that support virtual network encryption.
+- [`workspace-settings.example.tf`](examples/03-migrate-workspace-assets/workspace-settings.example.tf): Workspace
+  settings to manage in code for the new workspace, instead of exporting them from the legacy workspace.
 
 ## Getting help
 
