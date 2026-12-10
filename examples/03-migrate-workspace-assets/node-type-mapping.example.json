@@ -1,0 +1,12 @@
+{
+  "description": "Example mapping from legacy node types to node types that support Azure virtual network encryption. Check each new node type with `databricks clusters list-node-types --profile new` before you use it, and size for your workloads.",
+  "mappings": [
+    { "legacy": "Standard_DS3_v2",  "new": "Standard_D4ds_v5",  "notes": "4 vCPUs. Memory 14 GiB to 16 GiB." },
+    { "legacy": "Standard_DS4_v2",  "new": "Standard_D8ds_v5",  "notes": "8 vCPUs. Memory 28 GiB to 32 GiB." },
+    { "legacy": "Standard_DS5_v2",  "new": "Standard_D16ds_v5", "notes": "16 vCPUs. Memory 56 GiB to 64 GiB." },
+    { "legacy": "Standard_E8s_v3",  "new": "Standard_E8ds_v5",  "notes": "8 vCPUs, 64 GiB." },
+    { "legacy": "Standard_E16s_v3", "new": "Standard_E16ds_v5", "notes": "16 vCPUs, 128 GiB." },
+    { "legacy": "Standard_L8s_v2",  "new": "Standard_L8s_v3",   "notes": "8 vCPUs, 64 GiB, local NVMe." },
+    { "legacy": "Standard_F8s_v2",  "new": "Standard_F8as_v6",  "notes": "8 vCPUs. Memory 16 GiB to 32 GiB. Check that the new workspace offers F-series v6." }
+  ]
+}
