@@ -3,3 +3,11 @@
 
 # Isaac session config
 .isaac/
+
+# Exporter output and Terraform files that can contain secrets
+export/
+setup-check/
+*.tfstate
+*.tfstate.backup
+terraform.tfvars
+.terraform/

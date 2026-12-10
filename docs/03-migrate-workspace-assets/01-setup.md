@@ -116,8 +116,9 @@ in the Azure portal.
 
 ### Using a Microsoft Entra ID service principal (recommended)
 
-Create a client secret for the service principal in Microsoft Entra ID. Add the service principal to each workspace,
-and make it a workspace admin. Then create a profile for each workspace:
+Create a client secret for the service principal in Microsoft Entra ID. Set the secret to expire soon after the
+planned end of the migration. Add the service principal to each workspace, and make it a workspace admin. Then create
+a profile for each workspace:
 
 ```ini
 [legacy]
@@ -168,6 +169,20 @@ The Azure CLI uses one cloud at a time. To switch back to Azure Commercial later
 > [!WARNING]
 > `~/.databrickscfg` can contain credentials. Keep it out of source control.
 
+### Limit the credentials to the migration
+
+The identity for the migration is a workspace admin in both workspaces, so treat its credentials as privileged:
+
+- Store the client secret in a secret manager, such as Azure Key Vault, and don't share it in chat or email.
+- When the migration of a workspace is complete, delete the client secret, remove the identity from the workspace
+  admins of both workspaces, and remove the identity from the legacy workspace.
+- Treat the export directory as sensitive. It contains the source of every exported notebook, and if you use
+  `-export-secrets`, it contains secret values in `terraform.tfvars`. Keep it on an encrypted disk, keep it out of
+  source control, and delete it after the cutover. If you keep the modified Terraform in a Git repository, add
+  `terraform.tfvars`, `*.tfstate`, and `*.tfstate.backup` to `.gitignore`.
+- Terraform state contains secret values after the apply. Store it in a secured backend, such as an Azure Storage
+  account with restricted access, not on a laptop.
+
 > [!IMPORTANT]
 > The exporter and Terraform also read `DATABRICKS_*` environment variables, such as `DATABRICKS_HOST` and
 > `DATABRICKS_WORKSPACE_ID`. These variables can conflict with your profile, and the export then fails or is
@@ -212,5 +227,7 @@ The `setup-check` directory then contains a `policies.tf` file with any custom c
 - [ ] The identity for the migration is a workspace admin in both workspaces, and has no objects, grants, or workloads
       in the legacy workspace
 - [ ] Profiles exist for the legacy workspace and the new workspace, and both authenticate as this identity
+- [ ] The client secret expires soon after the planned end of the migration, and you have a plan to remove the
+      identity and its credentials afterward
 
 Next: [Export](02-export.md)
