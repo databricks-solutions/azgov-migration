@@ -56,6 +56,19 @@ These options make the export smaller:
 - `-excludeRegex=<regex>` skips resources whose names match the regex. Not every resource type supports it, so check
   the export for the resources that you expect to skip.
 
+## Save the secret scope list
+
+The export does not show which secret scopes are Azure Key Vault-backed. After the export, save the list of secret
+scopes of the legacy workspace in the `export` directory:
+
+```sh
+databricks secrets list-scopes --profile legacy --output json > export/legacy-secret-scopes.json
+```
+
+The file has the backend type of each scope. For each Azure Key Vault-backed scope, it also has the DNS name and the
+resource ID of the Key Vault. You need these values when you create the scope again in the new environment. The file
+does not contain secret values.
+
 ## What to expect
 
 - The export can take several minutes, even for a small workspace.
@@ -64,8 +77,8 @@ These options make the export smaller:
 - The `export` directory contains `.tf` files, the source of the exported notebooks and files (`notebooks/` and
   `workspace_files/`), a `vars.tf` file with a variable for each secret value, and `import.sh`. You don't need
   `import.sh` for a migration.
-- Azure Key Vault-backed secret scopes are exported as Databricks-backed scopes without secrets. See
-  [Modify the exported Terraform](03-modify.md).
+- Azure Key Vault-backed secret scopes are exported as Databricks-backed scopes without secrets. To find them, use
+  `legacy-secret-scopes.json`. See [Modify the exported Terraform](03-modify.md).
 
 ## Export again for the migration and the cutover
 
