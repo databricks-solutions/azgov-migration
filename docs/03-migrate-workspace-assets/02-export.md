@@ -21,6 +21,17 @@ and `databricks_workspace_conf` resources). If you apply them, they overwrite th
 the legacy values. For example, they can turn off `enforceUserIsolation` and `disable_legacy_dbfs` in the new
 workspace. Configure the settings of the new workspace separately.
 
+Manage the settings of the new workspace in code, together with the code that provisions the workspace, such as your
+[Security Reference Architecture](https://github.com/databricks/terraform-databricks-sra/tree/main/azure)
+configuration. For a starting point, see
+[`workspace-settings.example.tf`](../../examples/03-migrate-workspace-assets/workspace-settings.example.tf). To see
+which legacy settings the customer depends on, you can export them to a separate directory for review, without
+applying them:
+
+```sh
+DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=settings,wsconf -services=settings,wsconf -directory=legacy-settings
+```
+
 The exporter adds each service in `-listing` to `-services`, so omit the two services from both options.
 
 ## Decide which clusters to export
