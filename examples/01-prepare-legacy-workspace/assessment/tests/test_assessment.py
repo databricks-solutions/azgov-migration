@@ -297,3 +297,11 @@ def test_grants_only_run_does_not_use_the_api(tmp_path, monkeypatch):
     monkeypatch.setattr(inventory, "Api", NoApi)
     inventory.main(fakes.FakeSpark(table_acl=True), fakes.FakeDbutils(tmp_path, {"sections": "grants"}))
     assert read(tmp_path, "grants")["available"] is True
+
+
+def test_summary_has_no_error_text(tmp_path, inventory_dir):
+    (inventory_dir / "secrets.json").write_text(json.dumps(
+        {"section": "secrets", "status": "error", "error": "403 on abfss://secret-path@acct/"}))
+    out, _ = run_assess(tmp_path, "--inventory-dir", str(inventory_dir))
+    assert "secret-path" not in (out / "summary.json").read_text()
+    assert "secret-path" in (out / "report.md").read_text()  # the report still explains what failed

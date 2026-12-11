@@ -271,12 +271,17 @@ def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) 
     return out
 
 
-def scan_code(rules: Rules, export_dir: Path) -> tuple[list[Finding], int]:
-    out = []
-    files = sorted(
+def code_files(export_dir: Path, exclude: re.Pattern | None) -> list[Path]:
+    return sorted(
         p for p in export_dir.rglob("*")
         if p.is_file() and p.suffix.lower() in CODE_EXTENSIONS and ".terraform" not in p.parts
+        and not (exclude and exclude.search(p.relative_to(export_dir).as_posix()))
     )
+
+
+def scan_code(rules: Rules, export_dir: Path, exclude: re.Pattern | None) -> tuple[list[Finding], int]:
+    out = []
+    files = code_files(export_dir, exclude)
     for f in files:
         rel = f.relative_to(export_dir).as_posix()
         lines = f.read_text(errors="replace").splitlines()
@@ -484,10 +489,11 @@ def build_outputs(rules: Rules, findings: list[Finding], stats: dict, locations:
         effort_stage[rules.by_id[rule_id]["stage"]] += hours
     total = round(sum(effort.values()), 1)
 
+    # summary.json holds only counts and estimates, so it can be shared. Error text stays in report.md.
     summary = {
         "tool_version": TOOL_VERSION,
         "rules_version": rules.version,
-        **meta,
+        **{k: v for k, v in meta.items() if k != "limitations"},
         "findings_by_severity": {s: by_severity.get(s, 0) for s in SEVERITY_ORDER},
         "findings_by_rule": dict(sorted(counts.items())),
         "effort_hours_by_rule": dict(sorted(effort.items())),
@@ -620,15 +626,15 @@ def run(args) -> dict:
     if args.export_dir:
         resources = load_export(args.export_dir)
         findings += analyze_export(rules, resources, suppress)
-        code_findings, code_files = scan_code(rules, args.export_dir)
+        exclude = re.compile(args.exclude_code_paths) if args.exclude_code_paths else None
+        code_findings, n_code_files = scan_code(rules, args.export_dir, exclude)
         findings += code_findings
         digest_files += sorted(args.export_dir.glob("*.tf"))
-        digest_files += sorted(p for p in args.export_dir.rglob("*")
-                               if p.is_file() and p.suffix.lower() in CODE_EXTENSIONS and ".terraform" not in p.parts)
+        digest_files += code_files(args.export_dir, exclude)
         sources.append("exporter output")
         for rtype, n in sorted(Counter(r.type for r in resources).items()):
             stats[rtype] = n
-        stats["code files scanned"] = code_files
+        stats["code files scanned"] = n_code_files
     else:
         limitations.append("No exporter output: clusters, jobs, policies, permissions, and code weren't assessed.")
 
@@ -674,6 +680,8 @@ def main(argv=None):
                         help="Output of `databricks clusters list-node-types --output json` for the new workspace")
     parser.add_argument("--rules", type=Path, default=here / "rules.toml", help="Rules file (default: rules.toml)")
     parser.add_argument("--workspace-name", help="Name for the report title")
+    parser.add_argument("--exclude-code-paths", default=r"(^|/)\.bundle/azgov-migration-assessment/",
+                        help="Regular expression for exported code paths to skip (default: the assessment bundle)")
     parser.add_argument("--out", type=Path, default=Path("assessment-report"), help="Output directory")
     args = parser.parse_args(argv)
     if not args.export_dir and not args.inventory_dir:
