@@ -1,0 +1,693 @@
+#!/usr/bin/env python3
+"""Deterministic assessment of a legacy Azure Government workspace.
+
+Reads the exporter output for the legacy workspace and/or the output of inventory_notebook.py, applies the rules in
+rules.toml, and writes report.md, findings.csv, external_locations.csv, and summary.json. The same inputs and rules
+always produce the same output.
+
+Usage:
+  python3 assess.py --export-dir export --inventory-dir inventory --out assessment-report
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import re
+import sys
+import tomllib
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+TOOL_VERSION = "0.1.0"
+SEVERITY_ORDER = {"blocker": 0, "required": 1, "review": 2, "info": 3}
+CODE_EXTENSIONS = {".py", ".sql", ".scala", ".r", ".ipynb", ".sh"}
+BUILTIN_GROUPS = {"admins", "users", "account users"}
+LEGACY_ACCESS_MODES = {"NONE", "LEGACY_TABLE_ACL", "LEGACY_PASSTHROUGH", "LEGACY_SINGLE_USER", "LEGACY_SINGLE_USER_STANDARD"}
+LEGACY_SPARK_CONF = ("spark.databricks.passthrough.enabled", "spark.databricks.acl.dfAclsEnabled",
+                     "spark.databricks.repl.allowedLanguages")
+DIRECT_STORAGE_CONF = re.compile(r"^(spark\.hadoop\.)?fs\.azure\.(account|sas)")
+NODE_TYPE_TEXT = re.compile(r"\bStandard_[A-Za-z0-9_\-]+")
+DBR_TEXT = re.compile(r"\b\d+\.\d+\.x-[A-Za-z0-9.\-]+")
+MD_DETAIL_LIMIT = 50
+
+
+@dataclass(frozen=True)
+class Finding:
+    rule_id: str
+    object_type: str
+    object_name: str
+    location: str
+    detail: str
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Rules
+# ----------------------------------------------------------------------------------------------------------------------
+class Rules:
+    def __init__(self, path: Path, new_node_types: Path | None):
+        self.path = path
+        data = tomllib.loads(path.read_text())
+        self.version = data["version"]
+        self.docs_base_url = data["docs_base_url"].rstrip("/")
+        self.by_id = {r["id"]: r for r in data["rules"]}
+        self.code_rules = [(r["id"], re.compile(r["pattern"])) for r in data["rules"] if r["source"] == "code"]
+        self.supported_patterns = [re.compile(p) for p in data["node_types"]["supported_patterns"]]
+        self.min_dbr = tuple(int(x) for x in data["dbr"]["minimum"].split("."))
+        self.effort_sizes = data.get("effort", {}).get("sizes", [])
+        self.new_node_types: set[str] | None = None
+        self.new_node_types_source = None
+        if new_node_types:
+            body = json.loads(new_node_types.read_text())
+            types = body.get("node_types", body) if isinstance(body, dict) else body
+            self.new_node_types = {
+                t["node_type_id"] for t in types if not ((t.get("node_info") or {}).get("status"))
+            }
+            self.new_node_types_source = new_node_types.name
+
+    def node_type_supported(self, node_type: str) -> bool:
+        if self.new_node_types is not None:
+            return node_type in self.new_node_types
+        return any(p.match(node_type) for p in self.supported_patterns)
+
+    def doc_url(self, rule_id: str) -> str:
+        return f"{self.docs_base_url}/{self.by_id[rule_id]['doc']}"
+
+
+def parse_dbr(spark_version: str) -> tuple[int, int] | None:
+    m = re.match(r"^(\d+)\.(\d+)\.", spark_version)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Exporter output
+# ----------------------------------------------------------------------------------------------------------------------
+def unquote(value):
+    """python-hcl2 keeps the quotes of string literals. Remove them, and keep expressions such as ${...} as they are."""
+    if isinstance(value, str) and len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value[1:-1]
+    return value
+
+
+def normalize(value):
+    if isinstance(value, dict):
+        return {unquote(k): normalize(v) for k, v in value.items() if k != "__is_block__"}
+    if isinstance(value, list):
+        return [normalize(v) for v in value]
+    return unquote(value)
+
+
+def first(block, key, default=None):
+    """Return the first block or the value of an attribute. Blocks are lists in the python-hcl2 output."""
+    value = block.get(key, default) if isinstance(block, dict) else default
+    if isinstance(value, list) and value and isinstance(value[0], dict):
+        return value[0]
+    return value
+
+
+@dataclass
+class Resource:
+    type: str
+    name: str
+    body: dict
+    file: str
+    line: int
+
+    @property
+    def address(self) -> str:
+        return f"{self.type}.{self.name}"
+
+    @property
+    def location(self) -> str:
+        return f"{self.file}:{self.line}"
+
+    @property
+    def display_name(self) -> str:
+        for key in ("cluster_name", "name", "display_name", "path", "url", "application_id", "mount_name"):
+            value = self.body.get(key)
+            if isinstance(value, str) and not value.startswith("${"):
+                return value
+        return self.name
+
+
+def load_export(export_dir: Path) -> list[Resource]:
+    import hcl2  # imported here so the inventory-only mode doesn't need python-hcl2
+
+    resources = []
+    for tf in sorted(export_dir.glob("*.tf")):
+        text = tf.read_text()
+        parsed = hcl2.loads(text)
+        for block in parsed.get("resource", []):
+            for rtype, named in normalize(block).items():
+                for rname, body in named.items():
+                    m = re.search(rf'^resource\s+"{re.escape(rtype)}"\s+"{re.escape(rname)}"', text, re.M)
+                    line = text.count("\n", 0, m.start()) + 1 if m else 0
+                    resources.append(Resource(rtype, rname, body, tf.name, line))
+    return resources
+
+
+def walk(value, path=""):
+    """Yield (path, dict) for every dict in a normalized resource body."""
+    if isinstance(value, dict):
+        yield path, value
+        for k, v in value.items():
+            yield from walk(v, f"{path}.{k}" if path else k)
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            yield from walk(v, f"{path}[{i}]")
+
+
+def check_cluster_spec(rules: Rules, r: Resource, path: str, spec: dict, out: list[Finding]):
+    where = f"{r.address}{'.' + path if path else ''}"
+    for key in ("node_type_id", "driver_node_type_id"):
+        node_type = spec.get(key)
+        if isinstance(node_type, str) and not node_type.startswith("${") and not rules.node_type_supported(node_type):
+            out.append(Finding("NODE-001", r.type, r.display_name, r.location, f"{where}.{key} = {node_type}"))
+    spark_version = spec.get("spark_version")
+    if isinstance(spark_version, str):
+        dbr = parse_dbr(spark_version)
+        if dbr is None:
+            out.append(Finding("DBR-002", r.type, r.display_name, r.location, f"{where}.spark_version = {spark_version}"))
+        elif dbr < rules.min_dbr:
+            out.append(Finding("DBR-001", r.type, r.display_name, r.location, f"{where}.spark_version = {spark_version}"))
+        mode = spec.get("data_security_mode")
+        if mode is None or mode in LEGACY_ACCESS_MODES:
+            out.append(Finding("ACCESS-001", r.type, r.display_name, r.location,
+                               f"{where}.data_security_mode = {mode or 'not set'}"))
+    conf = spec.get("spark_conf") or {}
+    if isinstance(conf, dict):
+        for key in sorted(conf):
+            if key in LEGACY_SPARK_CONF:
+                out.append(Finding("ACCESS-002", r.type, r.display_name, r.location, f"{where}.spark_conf: {key}"))
+            elif DIRECT_STORAGE_CONF.match(key):
+                out.append(Finding("ACCESS-003", r.type, r.display_name, r.location, f"{where}.spark_conf: {key}"))
+    for i, script in enumerate(spec.get("init_scripts") or []):
+        if isinstance(script, dict) and script.get("dbfs"):
+            dest = (first(script, "dbfs") or {}).get("destination", "")
+            out.append(Finding("INIT-001", r.type, r.display_name, r.location, f"{where}.init_scripts[{i}]: {dest}"))
+
+
+def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) -> list[Finding]:
+    out: list[Finding] = []
+    for r in resources:
+        b = r.body
+        if r.type == "databricks_cluster_policy":
+            definition = str(b.get("definition", ""))
+            for nt in sorted(set(NODE_TYPE_TEXT.findall(definition))):
+                if not rules.node_type_supported(nt):
+                    out.append(Finding("NODE-002", r.type, r.display_name, r.location, nt))
+            for sv in sorted(set(DBR_TEXT.findall(definition))):
+                if (parse_dbr(sv) or (0, 0)) < rules.min_dbr:
+                    out.append(Finding("DBR-001", r.type, r.display_name, r.location, f"policy allows {sv}"))
+            for mode in sorted(set(re.findall(r"LEGACY_[A-Z_]+", definition))):
+                out.append(Finding("ACCESS-001", r.type, r.display_name, r.location, f"policy sets {mode}"))
+            for key in LEGACY_SPARK_CONF:
+                if key in definition:
+                    out.append(Finding("ACCESS-002", r.type, r.display_name, r.location, f"policy sets {key}"))
+            continue
+
+        for path, d in walk(b):
+            if "node_type_id" in d or "spark_version" in d or "driver_node_type_id" in d:
+                check_cluster_spec(rules, r, path, d, out)
+            for lib_key in ("jar", "whl", "egg"):
+                value = d.get(lib_key)
+                if isinstance(value, str):
+                    if lib_key == "egg":
+                        out.append(Finding("LIB-002", r.type, r.display_name, r.location, f"{path}: {value}"))
+                    if value.startswith("dbfs:/") or "databricks_dbfs_file." in value:
+                        out.append(Finding("LIB-001", r.type, r.display_name, r.location, f"{path}.{lib_key}: {value}"))
+            value = d.get("python_file")
+            if isinstance(value, str) and value.startswith("dbfs:/"):
+                out.append(Finding("LIB-001", r.type, r.display_name, r.location, f"{path}.python_file: {value}"))
+
+        if r.type == "databricks_cluster":
+            out.append(Finding("CLU-001", r.type, r.display_name, r.location, r.address))
+        elif r.type == "databricks_job":
+            for path, d in walk(b):
+                if "existing_cluster_id" in d:
+                    out.append(Finding("JOB-001", r.type, r.display_name, r.location,
+                                       f"{path}: {d.get('task_key', '')} uses {d['existing_cluster_id']}"))
+                if "spark_submit_task" in d:
+                    out.append(Finding("JOB-004", r.type, r.display_name, r.location, f"{path}: {d.get('task_key', '')}"))
+            for trigger in ("schedule", "trigger", "continuous"):
+                block = first(b, trigger)
+                if isinstance(block, dict) and block.get("pause_status") != "PAUSED":
+                    out.append(Finding("JOB-002", r.type, r.display_name, r.location, trigger))
+            run_as = first(b, "run_as")
+            if isinstance(run_as, dict) and run_as.get("service_principal_name"):
+                out.append(Finding("JOB-003", r.type, r.display_name, r.location,
+                                   f"run_as {run_as['service_principal_name']}"))
+        elif r.type == "databricks_pipeline":
+            if not b.get("catalog"):
+                detail = ", ".join(f"{k} = {b[k]}" for k in ("target", "storage") if b.get(k)) or "no catalog"
+                out.append(Finding("DLT-001", r.type, r.display_name, r.location, detail))
+        elif r.type == "databricks_repo":
+            out.append(Finding("GIT-001", r.type, r.display_name, r.location, str(b.get("url", ""))))
+        elif r.type == "databricks_group":
+            if str(b.get("display_name", "")).lower() not in BUILTIN_GROUPS:
+                out.append(Finding("IAM-001", r.type, r.display_name, r.location, r.address))
+        elif r.type == "databricks_service_principal":
+            out.append(Finding("IAM-002", r.type, str(b.get("display_name", r.name)), r.location,
+                               f"application_id = {b.get('application_id', '')}"))
+        elif r.type == "databricks_secret_scope":
+            out.append(Finding("SEC-001", r.type, r.display_name, r.location, r.address))
+        elif r.type == "databricks_global_init_script":
+            out.append(Finding("INIT-002", r.type, r.display_name, r.location, r.address))
+        elif r.type == "databricks_mount" and "MNT-001" not in suppress:
+            out.append(Finding("MNT-001", r.type, r.display_name, r.location, r.address))
+        elif r.type == "databricks_dbfs_file":
+            out.append(Finding("LIB-001", r.type, str(b.get("path", r.name)), r.location, r.address))
+    return out
+
+
+def scan_code(rules: Rules, export_dir: Path) -> tuple[list[Finding], int]:
+    out = []
+    files = sorted(
+        p for p in export_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() in CODE_EXTENSIONS and ".terraform" not in p.parts
+    )
+    for f in files:
+        rel = f.relative_to(export_dir).as_posix()
+        lines = f.read_text(errors="replace").splitlines()
+        for rule_id, pattern in rules.code_rules:
+            hits = [i + 1 for i, line in enumerate(lines) if pattern.search(line)]
+            if hits:
+                shown = ", ".join(str(h) for h in hits[:10]) + (" ..." if len(hits) > 10 else "")
+                out.append(Finding(rule_id, "code", rel, f"{rel}:{hits[0]}", f"{len(hits)} lines: {shown}"))
+    return out, len(files)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Inventory notebook output
+# ----------------------------------------------------------------------------------------------------------------------
+def load_inventory(inventory_dir: Path) -> tuple[dict, list[dict]]:
+    sections, manifests = {}, []
+    for f in sorted(inventory_dir.glob("*.json")):
+        body = json.loads(f.read_text())
+        if f.name.startswith("manifest"):
+            manifests.append(body)
+        elif "section" in body:
+            sections[body["section"]] = body
+    return sections, manifests
+
+
+def location_kind(location: str | None) -> str:
+    if not location:
+        return "unknown"
+    if location.startswith("dbfs:/mnt/"):
+        return "mount"
+    if location.startswith("dbfs:/Volumes/"):
+        return "volume"
+    if location.startswith("dbfs:/"):
+        return "dbfs_root"
+    return "cloud"
+
+
+def resolve_mount(location: str, mounts: list[dict]) -> str:
+    """Replace a dbfs:/mnt/... prefix with the mount source, using the longest matching mount point."""
+    path = location[len("dbfs:"):]
+    best = None
+    for m in mounts:
+        mp = m["mount_point"].rstrip("/")
+        if path == mp or path.startswith(mp + "/"):
+            if best is None or len(mp) > len(best["mount_point"].rstrip("/")):
+                best = m
+    if not best:
+        return location
+    return best["source"].rstrip("/") + path[len(best["mount_point"].rstrip("/")):]
+
+
+def storage_root(url: str) -> str | None:
+    m = re.match(r"^(abfss?|wasbs?)://([^/@]+@[^/]+)", url)
+    if m:
+        return f"{m.group(1)}://{m.group(2)}/"
+    m = re.match(r"^(adl)://([^/]+)", url)
+    if m:
+        return f"{m.group(1)}://{m.group(2)}/"
+    return None
+
+
+def human_bytes(n: int | None) -> str:
+    if n is None:
+        return ""
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if n < 1024 or unit == "TiB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return ""
+
+
+def analyze_inventory(sections: dict, manifests: list[dict], export_present: bool):
+    out: list[Finding] = []
+    ok = {name: s for name, s in sections.items() if s.get("status") == "ok"}
+    mounts = ok.get("mounts", {}).get("mounts", [])
+    output_paths = {m.get("parameters", {}).get("output_path", "").rstrip("/") + "/" for m in manifests}
+    ext_locations: dict[str, dict] = defaultdict(lambda: {"tables": 0, "size_bytes": 0, "mounts": set()})
+
+    for m in mounts:
+        root = storage_root(m["source"])
+        if root:
+            ext_locations[root]["mounts"].add(m["mount_point"])
+        out.append(Finding("MNT-002", "mount", m["mount_point"], "mounts.json", m["source"]))
+
+    for t in ok.get("tables", {}).get("tables", []):
+        name = f"{t['database']}.{t['table']}"
+        if t.get("error"):
+            out.append(Finding("TBL-006", "table", name, "tables.json", t["error"]))
+            continue
+        if t.get("type") == "VIEW":
+            out.append(Finding("TBL-005", "view", name, "tables.json", "view"))
+            continue
+        loc = t.get("location")
+        kind = location_kind(loc)
+        size = human_bytes(t.get("size_bytes"))
+        if kind == "dbfs_root":
+            out.append(Finding("TBL-001", "table", name, "tables.json", f"{loc}" + (f" ({size})" if size else "")))
+        elif t.get("type") == "MANAGED":
+            out.append(Finding("TBL-002", "table", name, "tables.json", str(loc)))
+        provider = t.get("provider")
+        if provider == "hive":
+            out.append(Finding("TBL-004", "table", name, "tables.json", "provider hive"))
+        elif provider and provider != "delta":
+            out.append(Finding("TBL-003", "table", name, "tables.json", f"provider {provider}"))
+        if loc and kind in ("mount", "cloud"):
+            root = storage_root(resolve_mount(loc, mounts) if kind == "mount" else loc)
+            if root:
+                ext_locations[root]["tables"] += 1
+                ext_locations[root]["size_bytes"] += t.get("size_bytes") or 0
+
+    for fn in ok.get("tables", {}).get("functions", []):
+        out.append(Finding("FN-001", "function", f"{fn['database']}.{fn['function']}", "tables.json", "function"))
+
+    grants = ok.get("grants", {})
+    if grants.get("available"):
+        for g in grants.get("grants", []):
+            out.append(Finding("GRANT-001", g["object_type"].lower(), g["object_key"] or g["object_type"],
+                               "grants.json", f"{g['action_type']} to {g['principal']}"))
+
+    dbfs = ok.get("dbfs", {})
+    for folder in dbfs.get("folders", []):
+        path = folder["path"]
+        if any(path.startswith(p) for p in output_paths if p != "/"):
+            continue
+        if path.startswith("dbfs:/databricks/init/"):
+            out.append(Finding("DBFS-002", "dbfs", path, "dbfs.json", f"{folder['file_count']} files"))
+        elif folder.get("size_bytes", 0) > 0:
+            out.append(Finding("DBFS-001", "dbfs", path, "dbfs.json",
+                               f"{folder['file_count']} files, {human_bytes(folder['size_bytes'])}"))
+
+    for s in ok.get("secrets", {}).get("scopes", []):
+        if s.get("backend_type") == "AZURE_KEYVAULT":
+            out.append(Finding("SEC-002", "secret_scope", s["name"], "secrets.json", s.get("keyvault_dns_name") or ""))
+
+    if not export_present:
+        for s in ok.get("init_scripts", {}).get("global_init_scripts", []):
+            out.append(Finding("INIT-002", "global_init_script", s["name"], "init_scripts.json",
+                               "enabled" if s.get("enabled") else "disabled"))
+
+    mlflow = ok.get("mlflow", {})
+    experiments = [e for e in mlflow.get("experiments", []) if e.get("lifecycle_stage") != "deleted"]
+    if experiments:
+        out.append(Finding("MLF-001", "mlflow", "experiments", "mlflow.json", f"{len(experiments)} experiments"))
+    for m in mlflow.get("registered_models", []):
+        out.append(Finding("MLF-002", "model", m["name"], "mlflow.json", f"{m['latest_versions']} latest versions"))
+
+    activity = ok.get("activity", {})
+    for j in activity.get("jobs", []):
+        if not j.get("active_in_window"):
+            out.append(Finding("ACT-001", "job", str(j.get("name")), "activity.json",
+                               f"job_id {j['job_id']}, last run {j.get('last_run_start_time') or 'never'}"))
+
+    locations = [
+        {"storage_root": root, "tables": v["tables"], "size_bytes": v["size_bytes"],
+         "mount_points": " ".join(sorted(v["mounts"]))}
+        for root, v in sorted(ext_locations.items())
+    ]
+    return out, locations
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Report
+# ----------------------------------------------------------------------------------------------------------------------
+def digest_inputs(paths: list[Path]) -> str:
+    h = hashlib.sha256()
+    for p in paths:
+        h.update(p.name.encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def effort_by_rule(rules: Rules, counts: Counter) -> dict[str, float]:
+    result = {}
+    for rule_id, n in counts.items():
+        r = rules.by_id[rule_id]
+        hours = n * float(r.get("effort_hours", 0))
+        cap = r.get("effort_cap_hours")
+        result[rule_id] = round(min(hours, float(cap)) if cap is not None else hours, 2)
+    return result
+
+
+def size_label(rules: Rules, hours: float) -> str:
+    label = ""
+    for size in rules.effort_sizes:
+        label = size["label"]
+        if hours < size["below_hours"]:
+            return label
+    return label
+
+
+def md_escape(value: str) -> str:
+    return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def build_outputs(rules: Rules, findings: list[Finding], stats: dict, locations: list[dict], meta: dict) -> dict:
+    findings = sorted(
+        set(findings),
+        key=lambda f: (SEVERITY_ORDER[rules.by_id[f.rule_id]["severity"]], f.rule_id, f.location, f.object_name, f.detail),
+    )
+    counts = Counter(f.rule_id for f in findings)
+    effort = effort_by_rule(rules, counts)
+    by_severity = Counter(rules.by_id[f.rule_id]["severity"] for f in findings)
+    effort_stage: dict[int, float] = defaultdict(float)
+    for rule_id, hours in effort.items():
+        effort_stage[rules.by_id[rule_id]["stage"]] += hours
+    total = round(sum(effort.values()), 1)
+
+    summary = {
+        "tool_version": TOOL_VERSION,
+        "rules_version": rules.version,
+        **meta,
+        "findings_by_severity": {s: by_severity.get(s, 0) for s in SEVERITY_ORDER},
+        "findings_by_rule": dict(sorted(counts.items())),
+        "effort_hours_by_rule": dict(sorted(effort.items())),
+        "effort_hours_by_stage": {str(k): round(v, 1) for k, v in sorted(effort_stage.items())},
+        "effort_hours_total": total,
+        "effort_size": size_label(rules, total),
+        "inventory": stats,
+    }
+
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["rule_id", "severity", "stage", "title", "object_type", "object_name", "location", "detail", "doc"])
+    for f in findings:
+        r = rules.by_id[f.rule_id]
+        w.writerow([f.rule_id, r["severity"], r["stage"], r["title"], f.object_type, f.object_name, f.location,
+                    f.detail, rules.doc_url(f.rule_id)])
+    findings_csv = buf.getvalue()
+
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["storage_root", "tables", "size_bytes", "mount_points"])
+    for loc in locations:
+        w.writerow([loc["storage_root"], loc["tables"], loc["size_bytes"], loc["mount_points"]])
+    locations_csv = buf.getvalue()
+
+    md = []
+    md.append(f"# Legacy workspace assessment: {meta['workspace']}\n")
+    md.append(f"Tool version {TOOL_VERSION}, rules version {rules.version}. Input digest `{meta['input_digest'][:16]}`.\n")
+    md.append("Sources: " + ", ".join(meta["sources"]) + ".\n")
+    if meta.get("node_type_source"):
+        md.append(f"Node types checked against: {meta['node_type_source']}.\n")
+    md.append("## Summary\n")
+    md.append("| Severity | Findings |\n|---|---|")
+    for s in SEVERITY_ORDER:
+        md.append(f"| {s} | {by_severity.get(s, 0)} |")
+    md.append("")
+    md.append(f"**Estimated effort:** {total} hours ({summary['effort_size']}). The effort weights in `rules.toml` are "
+              "placeholders. Calibrate them before you use this estimate for planning.\n")
+    md.append("| Stage | Effort (hours) |\n|---|---|")
+    for stage, hours in sorted(effort_stage.items()):
+        md.append(f"| {stage} | {round(hours, 1)} |")
+    md.append("")
+
+    md.append("## Inventory\n")
+    md.append("| Item | Count |\n|---|---|")
+    for key, value in stats.items():
+        md.append(f"| {md_escape(key)} | {value} |")
+    md.append("")
+
+    md.append("## Findings by rule\n")
+    md.append("| Rule | Severity | Stage | Title | Findings | Effort (hours) |\n|---|---|---|---|---|---|")
+    for rule_id in sorted(counts, key=lambda i: (SEVERITY_ORDER[rules.by_id[i]["severity"]], i)):
+        r = rules.by_id[rule_id]
+        md.append(f"| [{rule_id}](#{rule_id.lower()}) | {r['severity']} | {r['stage']} | {md_escape(r['title'])} | "
+                  f"{counts[rule_id]} | {effort[rule_id]} |")
+    md.append("")
+
+    if locations:
+        md.append("## Candidate external locations\n")
+        md.append("Storage that tables and mounts use. Each storage root needs a storage credential and an external "
+                  "location in the new environment. Size includes only Delta tables.\n")
+        md.append("| Storage root | Tables | Size | Mount points |\n|---|---|---|---|")
+        for loc in locations:
+            md.append(f"| {md_escape(loc['storage_root'])} | {loc['tables']} | {human_bytes(loc['size_bytes'] or None)} | "
+                      f"{md_escape(loc['mount_points'])} |")
+        md.append("")
+
+    md.append("## Details\n")
+    grouped = defaultdict(list)
+    for f in findings:
+        grouped[f.rule_id].append(f)
+    for rule_id in sorted(grouped, key=lambda i: (SEVERITY_ORDER[rules.by_id[i]["severity"]], i)):
+        r = rules.by_id[rule_id]
+        items = grouped[rule_id]
+        md.append(f"### {rule_id}\n")
+        md.append(f"**{md_escape(r['title'])}** ({r['severity']}, stage {r['stage']}). {r['recommendation']} "
+                  f"[Guidance]({rules.doc_url(rule_id)})\n")
+        md.append("| Object | Location | Detail |\n|---|---|---|")
+        for f in items[:MD_DETAIL_LIMIT]:
+            md.append(f"| {md_escape(f.object_name)} | {md_escape(f.location)} | {md_escape(f.detail)} |")
+        if len(items) > MD_DETAIL_LIMIT:
+            md.append(f"\n{len(items) - MD_DETAIL_LIMIT} more in `findings.csv`.")
+        md.append("")
+
+    if meta.get("limitations"):
+        md.append("## Not assessed\n")
+        for item in meta["limitations"]:
+            md.append(f"- {item}")
+        md.append("")
+
+    return {
+        "report.md": "\n".join(md),
+        "findings.csv": findings_csv,
+        "external_locations.csv": locations_csv,
+        "summary.json": json.dumps(summary, indent=2, sort_keys=False) + "\n",
+    }
+
+
+def run(args) -> dict:
+    rules = Rules(args.rules, args.new_node_types)
+    findings: list[Finding] = []
+    stats: dict[str, int] = {}
+    sources, limitations, digest_files = [], [], [args.rules]
+    locations: list[dict] = []
+    sections: dict = {}
+    manifests: list[dict] = []
+
+    if args.inventory_dir:
+        sections, manifests = load_inventory(args.inventory_dir)
+        digest_files += sorted(args.inventory_dir.glob("*.json"))
+        sources.append(f"inventory ({', '.join(sorted(sections))})")
+        for name in ("tables", "grants", "mounts", "dbfs", "activity", "secrets", "init_scripts", "mlflow"):
+            s = sections.get(name)
+            if s is None:
+                limitations.append(f"Inventory section `{name}` wasn't collected.")
+            elif s.get("status") != "ok":
+                limitations.append(f"Inventory section `{name}` failed: {s.get('error')}")
+        g = sections.get("grants", {})
+        if g.get("status") == "ok" and not g.get("available"):
+            limitations.append("Table access control grants weren't collected: " + g.get("reason", "") +
+                               " If the workspace uses table access control, run the `grants` section on a cluster "
+                               "with table access control.")
+        if sections.get("dbfs", {}).get("truncated"):
+            limitations.append("DBFS root sizes are truncated at `dbfs_max_entries` entries.")
+    else:
+        limitations.append("No inventory: Hive metastore tables, grants, mounts, DBFS usage, job activity, "
+                           "secret scope backends, and MLflow objects weren't assessed.")
+
+    suppress = {"MNT-001"} if sections.get("mounts", {}).get("status") == "ok" else set()
+    if args.export_dir:
+        resources = load_export(args.export_dir)
+        findings += analyze_export(rules, resources, suppress)
+        code_findings, code_files = scan_code(rules, args.export_dir)
+        findings += code_findings
+        digest_files += sorted(args.export_dir.glob("*.tf"))
+        digest_files += sorted(p for p in args.export_dir.rglob("*")
+                               if p.is_file() and p.suffix.lower() in CODE_EXTENSIONS and ".terraform" not in p.parts)
+        sources.append("exporter output")
+        for rtype, n in sorted(Counter(r.type for r in resources).items()):
+            stats[rtype] = n
+        stats["code files scanned"] = code_files
+    else:
+        limitations.append("No exporter output: clusters, jobs, policies, permissions, and code weren't assessed.")
+
+    if sections:
+        inv_findings, locations = analyze_inventory(sections, manifests, bool(args.export_dir))
+        findings += inv_findings
+        ok = {n: s for n, s in sections.items() if s.get("status") == "ok"}
+        tables = ok.get("tables", {}).get("tables", [])
+        if "tables" in ok:
+            stats["Hive metastore databases"] = len(ok["tables"].get("databases", []))
+            stats["Hive metastore tables"] = sum(1 for t in tables if t.get("type") != "VIEW")
+            stats["Hive metastore views"] = sum(1 for t in tables if t.get("type") == "VIEW")
+            stats["Hive metastore table size (Delta, GiB)"] = round(
+                sum(t.get("size_bytes") or 0 for t in tables) / 1024**3, 1)
+        if "activity" in ok:
+            jobs = ok["activity"].get("jobs", [])
+            stats[f"jobs active in the last {ok['activity'].get('activity_days')} days"] = sum(
+                1 for j in jobs if j.get("active_in_window"))
+            stats["jobs (all)"] = len(jobs)
+        if "mounts" in ok:
+            stats["DBFS mounts"] = len(ok["mounts"].get("mounts", []))
+
+    meta = {
+        "workspace": args.workspace_name or (manifests[0].get("workspace_url") if manifests else "legacy workspace"),
+        "sources": sources,
+        "input_digest": digest_inputs(digest_files),
+        "node_type_source": rules.new_node_types_source or "virtual network encryption series in rules.toml",
+        "limitations": limitations + [
+            "Unqualified table names in code (for example `SELECT * FROM sales`) aren't detected.",
+            "Storage account permissions in Azure (RBAC and ACLs) aren't assessed.",
+            "Systems outside the workspace that call it, such as Azure Data Factory, aren't assessed.",
+        ],
+    }
+    return build_outputs(rules, findings, stats, locations, meta)
+
+
+def main(argv=None):
+    here = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--export-dir", type=Path, help="Exporter output directory for the legacy workspace")
+    parser.add_argument("--inventory-dir", type=Path, help="Downloaded output of inventory_notebook.py")
+    parser.add_argument("--new-node-types", type=Path,
+                        help="Output of `databricks clusters list-node-types --output json` for the new workspace")
+    parser.add_argument("--rules", type=Path, default=here / "rules.toml", help="Rules file (default: rules.toml)")
+    parser.add_argument("--workspace-name", help="Name for the report title")
+    parser.add_argument("--out", type=Path, default=Path("assessment-report"), help="Output directory")
+    args = parser.parse_args(argv)
+    if not args.export_dir and not args.inventory_dir:
+        parser.error("pass --export-dir, --inventory-dir, or both")
+    for p in (args.export_dir, args.inventory_dir):
+        if p and not p.is_dir():
+            parser.error(f"{p} isn't a directory")
+
+    outputs = run(args)
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name, content in outputs.items():
+        (args.out / name).write_text(content)
+    summary = json.loads(outputs["summary.json"])
+    print(f"Wrote {', '.join(outputs)} to {args.out}")
+    print("Findings: " + ", ".join(f"{k} {v}" for k, v in summary["findings_by_severity"].items()))
+    print(f"Estimated effort: {summary['effort_hours_total']} hours ({summary['effort_size']})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

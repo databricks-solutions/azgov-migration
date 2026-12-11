@@ -1,0 +1,289 @@
+import csv
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+FIXTURES = HERE / "fixtures"
+sys.path.insert(0, str(HERE))
+
+import fakes  # noqa: E402
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+assess = load_module("assess", ROOT / "assess.py")
+inventory = load_module("inventory_notebook", ROOT / "inventory_notebook.py")
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Inventory notebook
+# ----------------------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def inventory_dir(tmp_path, monkeypatch):
+    """Run the notebook against the fakes: once on a normal cluster, once for grants on a table ACL cluster."""
+    monkeypatch.setattr(inventory, "Api", fakes.FakeApi)
+    monkeypatch.setattr(inventory.time, "time", lambda: fakes.NOW_MS / 1000)
+    out = tmp_path / "inventory"
+    out.mkdir()
+    inventory.main(fakes.FakeSpark(), fakes.FakeDbutils(out))
+    inventory.main(fakes.FakeSpark(table_acl=True), fakes.FakeDbutils(out, {"sections": "grants"}))
+    return out
+
+
+def read(out, name):
+    return json.loads((out / f"{name}.json").read_text())
+
+
+def test_inventory_writes_every_section(inventory_dir):
+    for name in inventory.ALL_SECTIONS:
+        assert read(inventory_dir, name)["status"] == "ok", name
+    assert read(inventory_dir, "manifest_all")["sections"] == {s: "ok" for s in inventory.ALL_SECTIONS}
+    assert read(inventory_dir, "manifest_grants")["sections"] == {"grants": "ok"}
+
+
+def test_inventory_tables(inventory_dir):
+    tables = {f"{t['database']}.{t['table']}": t for t in read(inventory_dir, "tables")["tables"]}
+    assert tables["default.scratch"]["location"] == "dbfs:/user/hive/warehouse/scratch"
+    assert tables["default.scratch"]["size_bytes"] == 2 * 1024**3
+    assert tables["sales.orders_v"]["type"] == "VIEW"
+    assert tables["sales.orders_v"]["view_text"] == "SELECT * FROM sales.orders"
+    assert "size_bytes" not in tables["sales.legacy_csv"]
+    assert tables["sales.broken"]["error"].startswith("RuntimeError: Path does not exist")
+    assert "stack" not in tables["sales.broken"]["error"]
+    assert list(tables) == sorted(tables)
+
+
+def test_inventory_grants_only_on_table_acl_cluster(tmp_path, monkeypatch):
+    monkeypatch.setattr(inventory, "Api", fakes.FakeApi)
+    out = tmp_path / "inv"
+    out.mkdir()
+    inventory.main(fakes.FakeSpark(table_acl=False), fakes.FakeDbutils(out, {"sections": "grants"}))
+    grants = read(out, "grants")
+    assert grants["status"] == "ok" and grants["available"] is False
+
+
+def test_inventory_grants_filter_parent_objects(inventory_dir):
+    grants = read(inventory_dir, "grants")["grants"]
+    assert {(g["object_type"], g["principal"], g["action_type"]) for g in grants} == {
+        ("CATALOG", "admins", "OWN"),
+        ("DATABASE", "analysts", "USAGE"),
+        ("TABLE", "analysts", "SELECT"),
+    }
+
+
+def test_inventory_dbfs_buckets(inventory_dir):
+    folders = {f["path"]: f for f in read(inventory_dir, "dbfs")["folders"]}
+    assert folders["dbfs:/FileStore/raw/"]["size_bytes"] == 4 * 1024**2  # includes the 2024/ subfolder
+    assert folders["dbfs:/"]["size_bytes"] == 10
+    assert "dbfs:/databricks/init/" in folders
+    assert not any(p.startswith(("dbfs:/mnt/", "dbfs:/user/hive/warehouse/")) for p in folders)
+
+
+def test_dbfs_bucket():
+    assert inventory.dbfs_bucket("dbfs:/a/b/c/file.txt", 2) == "dbfs:/a/b/"
+    assert inventory.dbfs_bucket("dbfs:/a/", 2) == "dbfs:/a/"
+    assert inventory.dbfs_bucket("dbfs:/file.txt", 2) == "dbfs:/"
+
+
+def test_inventory_activity(inventory_dir):
+    jobs = {j["job_id"]: j for j in read(inventory_dir, "activity")["jobs"]}
+    assert jobs[111]["active_in_window"] is True
+    assert jobs[222]["active_in_window"] is False
+    clusters = read(inventory_dir, "activity")["clusters"]
+    assert [c["cluster_id"] for c in clusters] == ["0123-456789"]  # job clusters are skipped
+
+
+def test_inventory_rejects_old_runtime(tmp_path, monkeypatch):
+    monkeypatch.setattr(inventory, "Api", fakes.FakeApi)
+    with pytest.raises(RuntimeError, match="13.3 LTS"):
+        inventory.main(fakes.FakeSpark(spark_version="12.2.x-scala2.12"), fakes.FakeDbutils(tmp_path))
+
+
+def test_inventory_rejects_unknown_section(tmp_path, monkeypatch):
+    monkeypatch.setattr(inventory, "Api", fakes.FakeApi)
+    with pytest.raises(ValueError, match="Unknown sections"):
+        inventory.main(fakes.FakeSpark(), fakes.FakeDbutils(tmp_path, {"sections": "tables,nope"}))
+
+
+def test_section_failure_is_recorded(tmp_path, monkeypatch):
+    class BrokenApi(fakes.FakeApi):
+        def get(self, path, params=None):
+            if path == "/api/2.0/secrets/scopes/list":
+                raise PermissionError("403 Forbidden")
+            return super().get(path, params)
+
+    monkeypatch.setattr(inventory, "Api", BrokenApi)
+    inventory.main(fakes.FakeSpark(), fakes.FakeDbutils(tmp_path, {"sections": "secrets,init_scripts"}))
+    assert read(tmp_path, "secrets")["status"] == "error"
+    assert read(tmp_path, "init_scripts")["status"] == "ok"
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# assess.py
+# ----------------------------------------------------------------------------------------------------------------------
+def run_assess(tmp_path, *extra):
+    out = tmp_path / "report"
+    assert assess.main([*extra, "--workspace-name", "test", "--out", str(out)]) == 0
+    with open(out / "findings.csv") as f:
+        rows = list(csv.DictReader(f))
+    return out, rows
+
+
+def by_rule(rows):
+    result = {}
+    for row in rows:
+        result.setdefault(row["rule_id"], []).append(row)
+    return result
+
+
+def test_export_rules(tmp_path):
+    _, rows = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"))
+    rules = by_rule(rows)
+    details = lambda rule_id: sorted(r["detail"] for r in rules.get(rule_id, []))  # noqa: E731
+
+    assert any("Standard_DS3_v2" in d for d in details("NODE-001"))
+    assert any("Standard_E8s_v3" in d for d in details("NODE-001"))
+    assert any("Standard_DS4_v2" in d for d in details("NODE-001"))  # pipeline cluster
+    assert not any("Standard_E8ds_v5" in d or "Standard_D4ds_v5" in d for d in details("NODE-001"))
+    assert details("NODE-002") == ["Standard_DS3_v2"]
+    assert any("10.4.x" in d for d in details("DBR-001"))
+    assert any("12.2.x" in d for d in details("DBR-001"))
+    assert any("policy allows 11.3.x" in d for d in details("DBR-001"))
+    assert any("LEGACY_PASSTHROUGH" in d for d in details("ACCESS-001"))
+    assert any("not set" in d for d in details("ACCESS-001"))  # job cluster without data_security_mode
+    assert any("policy sets LEGACY_TABLE_ACL" in d for d in details("ACCESS-001"))
+    assert len(rules["ACCESS-002"]) == 2
+    assert len(rules["ACCESS-003"]) == 1
+    assert len(rules["INIT-001"]) == 1
+    assert len(rules["LIB-002"]) == 1
+    lib = details("LIB-001")
+    assert any("legacy.jar" in d for d in lib) and any("old.egg" in d for d in lib)
+    assert any(r["object_type"] == "databricks_dbfs_file" for r in rules["LIB-001"])
+    assert len(rules["JOB-001"]) == 1
+    assert [r["object_name"] for r in rules["JOB-002"]] == ["Nightly ETL"]  # the paused job isn't reported
+    assert len(rules["JOB-003"]) == 1
+    assert len(rules["JOB-004"]) == 1
+    assert details("DLT-001") == ["target = bronze, storage = dbfs:/pipelines/bronze"]
+    assert len(rules["CLU-001"]) == 2
+    assert len(rules["GIT-001"]) == 1
+    assert [r["object_name"] for r in rules["IAM-001"]] == ["data-engineers"]  # admins is built in
+    assert len(rules["IAM-002"]) == 1
+    assert len(rules["SEC-001"]) == 1
+    assert len(rules["INIT-002"]) == 1
+
+
+def test_code_rules(tmp_path):
+    _, rows = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"))
+    code = {(r["rule_id"], r["object_name"]) for r in rows if r["object_type"] == "code"}
+    nb = "notebooks/Users/analyst/ingest.py"
+    sql = "workspace_files/Shared/helper.sql"
+    assert code == {
+        ("CODE-001", nb), ("CODE-002", nb), ("CODE-002", sql), ("CODE-003", nb), ("CODE-004", nb),
+        ("CODE-005", nb), ("CODE-006", nb), ("CODE-007", nb),
+    }
+
+
+def test_inventory_rules(tmp_path, inventory_dir):
+    out, rows = run_assess(tmp_path, "--inventory-dir", str(inventory_dir))
+    rules = by_rule(rows)
+    names = lambda rule_id: sorted(r["object_name"] for r in rules.get(rule_id, []))  # noqa: E731
+    assert names("TBL-001") == ["default.scratch"]
+    assert names("TBL-002") == ["sales.customers"]
+    assert names("TBL-003") == ["sales.legacy_csv"]
+    assert names("TBL-004") == ["sales.serde"]
+    assert names("TBL-005") == ["sales.orders_v"]
+    assert names("TBL-006") == ["sales.broken"]
+    assert names("FN-001") == ["sales.spark_catalog.sales.mask_email"]
+    assert len(rules["GRANT-001"]) == 3
+    assert len(rules["MNT-002"]) == 3
+    assert names("DBFS-001") == ["dbfs:/", "dbfs:/FileStore/raw/"]  # the inventory output folder is skipped
+    assert names("DBFS-002") == ["dbfs:/databricks/init/"]
+    assert names("SEC-002") == ["kv"]
+    assert names("INIT-002") == ["certs"]  # from the inventory, because there's no export
+    assert rules["MLF-001"][0]["detail"] == "1 experiments"  # deleted experiments aren't counted
+    assert names("MLF-002") == ["churn"]
+    assert names("ACT-001") == ["Paused"]
+
+    with open(out / "external_locations.csv") as f:
+        locations = {r["storage_root"]: r for r in csv.DictReader(f)}
+    lake = "abfss://lake@lakeacct.dfs.core.usgovcloudapi.net/"
+    silver = "abfss://silver@lakeacct.dfs.core.usgovcloudapi.net/"
+    raw = "abfss://raw@lake.dfs.core.usgovcloudapi.net/"
+    assert locations[lake]["tables"] == "1"  # sales.orders through /mnt/lake
+    assert locations[silver]["tables"] == "1"  # sales.customers through the longer mount point /mnt/lake/silver
+    assert locations[raw]["tables"] == "2"
+
+
+def test_mount_findings_prefer_inventory(tmp_path, inventory_dir):
+    _, rows = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"), "--inventory-dir", str(inventory_dir))
+    rules = by_rule(rows)
+    assert "MNT-001" not in rules and len(rules["MNT-002"]) == 3
+    assert [r["object_type"] for r in rules["INIT-002"]] == ["databricks_global_init_script"]  # not reported twice
+
+
+def test_new_node_types_file(tmp_path):
+    node_types = tmp_path / "node-types.json"
+    node_types.write_text(json.dumps({"node_types": [
+        {"node_type_id": "Standard_E8s_v3"},
+        {"node_type_id": "Standard_E8ds_v5", "node_info": {"status": ["NotEnabledOnSubscription"]}},
+        {"node_type_id": "Standard_D4ds_v5", "node_info": {}},
+    ]}))
+    _, rows = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"), "--new-node-types", str(node_types))
+    flagged = {r["detail"].rsplit(" = ", 1)[-1] for r in rows if r["rule_id"] == "NODE-001"}
+    assert "Standard_E8s_v3" not in flagged  # available in the new workspace
+    assert "Standard_E8ds_v5" in flagged  # listed, but can't start
+    assert "Standard_D4ds_v5" not in flagged
+
+
+def test_output_is_deterministic(tmp_path, inventory_dir):
+    args = ["--export-dir", str(FIXTURES / "legacy_export"), "--inventory-dir", str(inventory_dir)]
+    out1, _ = run_assess(tmp_path / "a", *args)
+    out2, _ = run_assess(tmp_path / "b", *args)
+    for name in ("report.md", "findings.csv", "external_locations.csv", "summary.json"):
+        assert (out1 / name).read_bytes() == (out2 / name).read_bytes(), name
+
+
+def test_summary_and_effort(tmp_path, inventory_dir):
+    out, rows = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"), "--inventory-dir", str(inventory_dir))
+    summary = json.loads((out / "summary.json").read_text())
+    assert sum(summary["findings_by_severity"].values()) == len(rows)
+    assert summary["effort_hours_total"] == round(sum(summary["effort_hours_by_rule"].values()), 1)
+    assert summary["effort_size"] in {"S", "M", "L", "XL"}
+    assert summary["inventory"]["Hive metastore tables"] == 6
+    report = (out / "report.md").read_text()
+    assert "## Candidate external locations" in report and "### NODE-001" in report
+
+
+def test_requires_an_input(tmp_path):
+    with pytest.raises(SystemExit):
+        assess.main(["--out", str(tmp_path)])
+
+
+def test_every_rule_is_documented():
+    rules = assess.Rules(ROOT / "rules.toml", None)
+    for rule_id, rule in rules.by_id.items():
+        assert rule["severity"] in assess.SEVERITY_ORDER, rule_id
+        assert rule["stage"] in (1, 2, 3, 4, 5), rule_id
+        assert rule["doc"].startswith(("docs/", "README.md")), rule_id
+        assert (ROOT.parents[2] / rule["doc"].split("#")[0]).exists(), rule_id
+
+
+def test_supported_node_type_patterns():
+    rules = assess.Rules(ROOT / "rules.toml", None)
+    for ok in ("Standard_D4ds_v5", "Standard_E8s_v4", "Standard_E16-4ds_v5", "Standard_E8ds_v6", "Standard_F8as_v6",
+               "Standard_L8s_v3", "Standard_M128s_v2", "Standard_D8as_v5"):
+        assert rules.node_type_supported(ok), ok
+    for bad in ("Standard_DS3_v2", "Standard_E8s_v3", "Standard_F8s_v2", "Standard_L8s_v2", "Standard_D4s_v3",
+                "Standard_NC6s_v3"):
+        assert not rules.node_type_supported(bad), bad
