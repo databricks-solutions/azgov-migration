@@ -1,0 +1,550 @@
+# Rules for the legacy workspace assessment.
+#
+# assess.py reads this file. Each rule has an ID, a severity, a migration stage, and an effort weight. The detection
+# logic for each rule is in assess.py, except for code rules, which are regular expressions in this file.
+#
+# Severities:
+#   blocker   The asset fails to apply or to run in the new environment until you change it.
+#   required  You have to change or recreate the asset as part of the migration.
+#   review    Someone has to decide what to do with the asset.
+#   info      Inventory only. No action needed.
+#
+# Effort weights (effort_hours per finding, capped at effort_cap_hours per rule) are placeholders. Calibrate them with
+# the results of real migrations before you use the estimate for planning.
+
+version = "0.1.0"
+docs_base_url = "https://github.com/databricks-solutions/azgov-migration/blob/main"
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Node types that support virtual network encryption.
+# Source: https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-encryption-overview#requirements
+# If you pass --new-node-types to assess.py, the node types that the new workspace can start are used instead.
+# ----------------------------------------------------------------------------------------------------------------------
+[node_types]
+supported_patterns = [
+  '^Standard_[DE]\d+(-\d+)?[a-z]*_v[4-9]$',     # D-series and E-series v4 and later
+  '^Standard_F\d+a[lm]?s_v6$',                 # Falsv6, Famsv6, Fasv6
+  '^Standard_L\d+a?s_v3$',                     # Lsv3
+  '^Standard_M\d+[a-z]*_v[23]$',               # M-series v2 and v3
+  '^Standard_NC\d+ads_H100_v5$',               # NC H100 v5
+  '^Standard_ND\d+[a-z]*_GB[23]00_v6$',        # ND GB200 and GB300 v6
+]
+
+[dbr]
+minimum = "13.3"
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Rules evaluated on the exporter output
+# ----------------------------------------------------------------------------------------------------------------------
+[[rules]]
+id = "NODE-001"
+title = "Node type doesn't support virtual network encryption"
+severity = "blocker"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 16
+doc = "docs/03-migrate-workspace-assets/03-modify.md#map-node-types"
+recommendation = "Map the node type to a supported series with similar vCPUs and memory."
+
+[[rules]]
+id = "NODE-002"
+title = "Cluster policy allows or sets a node type that doesn't support virtual network encryption"
+severity = "blocker"
+stage = 3
+source = "export"
+effort_hours = 0.5
+effort_cap_hours = 8
+doc = "docs/03-migrate-workspace-assets/03-modify.md#map-node-types"
+recommendation = "Update the node types in the policy definition. Check regular expression policies by hand."
+
+[[rules]]
+id = "DBR-001"
+title = "Databricks Runtime version earlier than 13.3 LTS"
+severity = "blocker"
+stage = 1
+source = "export"
+effort_hours = 1.0
+effort_cap_hours = 80
+doc = "README.md#migration-approach"
+recommendation = "Upgrade to Databricks Runtime 13.3 LTS or above in the legacy workspace, and test the workload."
+
+[[rules]]
+id = "DBR-002"
+title = "Databricks Runtime version can't be read"
+severity = "review"
+stage = 1
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 4
+doc = "README.md#migration-approach"
+recommendation = "Check the spark_version value. It can be a custom image or a reference to another resource."
+
+[[rules]]
+id = "ACCESS-001"
+title = "Legacy or no-isolation access mode"
+severity = "blocker"
+stage = 3
+source = "export"
+effort_hours = 0.5
+effort_cap_hours = 40
+doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
+recommendation = "Change data_security_mode to USER_ISOLATION or SINGLE_USER, and test the workload with Unity Catalog."
+
+[[rules]]
+id = "ACCESS-002"
+title = "Credential passthrough or table access control in the Spark configuration"
+severity = "blocker"
+stage = 3
+source = "export"
+effort_hours = 1.0
+effort_cap_hours = 40
+doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
+recommendation = "Remove the Spark configuration, and give access to the data through Unity Catalog grants."
+
+[[rules]]
+id = "ACCESS-003"
+title = "Direct storage access with a service principal in the Spark configuration"
+severity = "required"
+stage = 4
+source = "export"
+effort_hours = 1.0
+effort_cap_hours = 24
+doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
+recommendation = "Remove the fs.azure.account settings, and create an external location for the storage."
+
+[[rules]]
+id = "INIT-001"
+title = "Init script stored in DBFS"
+severity = "blocker"
+stage = 1
+source = "export"
+effort_hours = 0.5
+effort_cap_hours = 16
+doc = "README.md#migration-approach"
+recommendation = "Move the init script to workspace files or to a location that a Unity Catalog volume can expose."
+
+[[rules]]
+id = "INIT-002"
+title = "Global init script"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 0.5
+effort_cap_hours = 8
+doc = "README.md#migration-approach"
+recommendation = "Review what the script does, and test it with Unity Catalog access modes in the new workspace."
+
+[[rules]]
+id = "LIB-001"
+title = "Library or file stored in DBFS"
+severity = "required"
+stage = 1
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Move the file out of DBFS, and reference it from a Unity Catalog volume or workspace files."
+
+[[rules]]
+id = "LIB-002"
+title = "Egg library"
+severity = "required"
+stage = 1
+source = "export"
+effort_hours = 1.0
+effort_cap_hours = 16
+doc = "README.md#migration-approach"
+recommendation = "Rebuild the library as a wheel. Databricks Runtime 14.0 and above don't support egg libraries."
+
+[[rules]]
+id = "JOB-001"
+title = "Job task uses an all-purpose cluster"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 16
+doc = "docs/03-migrate-workspace-assets/02-export.md#decide-which-clusters-to-export"
+recommendation = "Change the task to a job cluster, or export the all-purpose cluster with the job."
+
+[[rules]]
+id = "JOB-002"
+title = "Job has an active schedule, trigger, or continuous mode"
+severity = "info"
+stage = 3
+source = "export"
+effort_hours = 0.0
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Pause the job in the new workspace until the cutover, so it doesn't run in both workspaces."
+
+[[rules]]
+id = "JOB-003"
+title = "Job runs as a service principal"
+severity = "required"
+stage = 3
+source = "export"
+effort_hours = 0.1
+effort_cap_hours = 8
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Map the application ID to the service principal in the new environment."
+
+[[rules]]
+id = "JOB-004"
+title = "Spark submit task"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 2.0
+effort_cap_hours = 24
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Spark submit tasks have limits with Unity Catalog. Consider a JAR or Python wheel task instead."
+
+[[rules]]
+id = "DLT-001"
+title = "Pipeline publishes to the Hive metastore"
+severity = "required"
+stage = 4
+source = "export"
+effort_hours = 2.0
+effort_cap_hours = 40
+doc = "README.md#migration-approach"
+recommendation = "Set a Unity Catalog catalog and schema for the pipeline, and remove the storage setting."
+
+[[rules]]
+id = "CLU-001"
+title = "All-purpose cluster"
+severity = "info"
+stage = 3
+source = "export"
+effort_hours = 0.0
+doc = "docs/03-migrate-workspace-assets/02-export.md#decide-which-clusters-to-export"
+recommendation = "Decide whether to recreate the cluster in the new workspace."
+
+[[rules]]
+id = "GIT-001"
+title = "Git folder"
+severity = "required"
+stage = 3
+source = "export"
+effort_hours = 0.1
+effort_cap_hours = 8
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Add a Git credential for the identity for the migration in the new workspace before the apply."
+
+[[rules]]
+id = "IAM-001"
+title = "Workspace-local group"
+severity = "required"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 16
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Use an account-level group in the new environment, and change the resource to a data source."
+
+[[rules]]
+id = "IAM-002"
+title = "Service principal"
+severity = "required"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 16
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Create or map the service principal in the new environment, and record its new application ID."
+
+[[rules]]
+id = "SEC-001"
+title = "Secret scope"
+severity = "info"
+stage = 3
+source = "export"
+effort_hours = 0.0
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Provide the secret values for the apply. Azure Key Vault-backed scopes are reported separately (SEC-002)."
+
+[[rules]]
+id = "MNT-001"
+title = "DBFS mount"
+severity = "required"
+stage = 4
+source = "export"
+effort_hours = 0.5
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Replace the mount with an external location or a volume, and update the code that uses it."
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Rules evaluated on the inventory notebook output
+# ----------------------------------------------------------------------------------------------------------------------
+[[rules]]
+id = "TBL-001"
+title = "Table stored in the DBFS root"
+severity = "blocker"
+stage = 1
+source = "inventory"
+effort_hours = 0.5
+effort_cap_hours = 80
+doc = "README.md#migration-approach"
+recommendation = "Move the table data to external storage in the legacy workspace. The new environment can't read the legacy DBFS root."
+
+[[rules]]
+id = "TBL-002"
+title = "Managed Hive metastore table outside the DBFS root"
+severity = "required"
+stage = 4
+source = "inventory"
+effort_hours = 0.1
+effort_cap_hours = 40
+doc = "README.md#migration-approach"
+recommendation = "Register the table as an external table in Unity Catalog. Dropping a managed table deletes its data, so convert it carefully."
+
+[[rules]]
+id = "TBL-003"
+title = "Table that isn't Delta"
+severity = "review"
+stage = 4
+source = "inventory"
+effort_hours = 0.25
+effort_cap_hours = 40
+doc = "README.md#migration-approach"
+recommendation = "Unity Catalog managed tables must be Delta. Keep the table external, or convert it to Delta."
+
+[[rules]]
+id = "TBL-004"
+title = "Hive SerDe table"
+severity = "review"
+stage = 4
+source = "inventory"
+effort_hours = 1.0
+effort_cap_hours = 40
+doc = "README.md#migration-approach"
+recommendation = "Recreate the table with a supported format, such as Delta or Parquet."
+
+[[rules]]
+id = "TBL-005"
+title = "View"
+severity = "required"
+stage = 4
+source = "inventory"
+effort_hours = 0.25
+effort_cap_hours = 40
+doc = "README.md#migration-approach"
+recommendation = "Recreate the view in Unity Catalog after the tables that it reads, and update the table names in its definition."
+
+[[rules]]
+id = "TBL-006"
+title = "Table that couldn't be described"
+severity = "review"
+stage = 4
+source = "inventory"
+effort_hours = 0.25
+effort_cap_hours = 16
+doc = "README.md#migration-approach"
+recommendation = "Check the error. The table can point to missing storage, or the cluster can lack access to it."
+
+[[rules]]
+id = "FN-001"
+title = "Permanent function in the Hive metastore"
+severity = "review"
+stage = 4
+source = "inventory"
+effort_hours = 1.0
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Recreate the function in Unity Catalog. Hive UDFs that use JARs need a different approach in Unity Catalog."
+
+[[rules]]
+id = "GRANT-001"
+title = "Table access control grant"
+severity = "required"
+stage = 4
+source = "inventory"
+effort_hours = 0.02
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Map the grant to a Unity Catalog grant for an account-level principal."
+
+[[rules]]
+id = "MNT-002"
+title = "DBFS mount"
+severity = "required"
+stage = 4
+source = "inventory"
+effort_hours = 0.5
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Replace the mount with an external location or a volume, and update the code that uses it."
+
+[[rules]]
+id = "DBFS-001"
+title = "Data in the DBFS root"
+severity = "required"
+stage = 1
+source = "inventory"
+effort_hours = 1.0
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Move the files to external storage, and expose them in the new workspace with a Unity Catalog volume."
+
+[[rules]]
+id = "DBFS-002"
+title = "Legacy global init scripts folder in DBFS"
+severity = "review"
+stage = 1
+source = "inventory"
+effort_hours = 1.0
+effort_cap_hours = 4
+doc = "README.md#migration-approach"
+recommendation = "Legacy global init scripts in dbfs:/databricks/init don't run in the new environment. Replace them."
+
+[[rules]]
+id = "SEC-002"
+title = "Azure Key Vault-backed secret scope"
+severity = "required"
+stage = 3
+source = "inventory"
+effort_hours = 1.0
+effort_cap_hours = 16
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Recreate the scope in the new workspace with a Key Vault that the new environment can reach."
+
+[[rules]]
+id = "MLF-001"
+title = "MLflow experiments"
+severity = "review"
+stage = 3
+source = "inventory"
+effort_hours = 4.0
+effort_cap_hours = 4
+doc = "docs/03-migrate-workspace-assets/03-modify.md#known-gaps"
+recommendation = "The exporter doesn't migrate experiments. Decide whether you need the run history."
+
+[[rules]]
+id = "MLF-002"
+title = "Model in the workspace model registry"
+severity = "required"
+stage = 4
+source = "inventory"
+effort_hours = 2.0
+effort_cap_hours = 40
+doc = "docs/03-migrate-workspace-assets/03-modify.md#known-gaps"
+recommendation = "Register the model in Unity Catalog in the new workspace, and update the code that loads it."
+
+[[rules]]
+id = "ACT-001"
+title = "Job with no runs in the activity window"
+severity = "info"
+stage = 1
+source = "inventory"
+effort_hours = 0.0
+doc = "docs/03-migrate-workspace-assets/02-export.md#decide-which-clusters-to-export"
+recommendation = "Confirm with the owner whether to migrate the job. Leaving it out reduces the migration scope."
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Code rules: regular expressions applied to each line of the exported notebooks and workspace files.
+# One finding per rule and file, with the line numbers of the matches.
+# ----------------------------------------------------------------------------------------------------------------------
+[[rules]]
+id = "CODE-001"
+title = "Code uses a DBFS root path"
+severity = "required"
+stage = 4
+source = "code"
+effort_hours = 0.25
+effort_cap_hours = 40
+doc = "README.md#migration-approach"
+recommendation = "Change the path to a Unity Catalog volume (/Volumes/<catalog>/<schema>/<volume>/...)."
+pattern = '''(dbfs:/(?!mnt/|Volumes/|databricks-datasets/)|["'`]/dbfs/(?!mnt/))'''
+
+[[rules]]
+id = "CODE-002"
+title = "Code uses a DBFS mount"
+severity = "required"
+stage = 4
+source = "code"
+effort_hours = 0.25
+effort_cap_hours = 40
+doc = "README.md#migration-approach"
+recommendation = "Change the path to a Unity Catalog table, volume, or external location path."
+pattern = '''(dbfs:/mnt/|["'`]/mnt/|/dbfs/mnt/|dbutils\.fs\.mount\()'''
+
+[[rules]]
+id = "CODE-003"
+title = "Code reads or writes storage paths directly"
+severity = "review"
+stage = 4
+source = "code"
+effort_hours = 0.25
+effort_cap_hours = 40
+doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
+recommendation = "The path works only if an external location covers it. Consider a Unity Catalog table or volume instead."
+pattern = '''(abfss?://|wasbs?://|adl://)'''
+
+[[rules]]
+id = "CODE-004"
+title = "Code sets storage credentials in the Spark configuration"
+severity = "required"
+stage = 4
+source = "code"
+effort_hours = 0.5
+effort_cap_hours = 24
+doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
+recommendation = "Remove the configuration, and give access to the storage through an external location."
+pattern = '''fs\.azure\.(account|sas)'''
+
+[[rules]]
+id = "CODE-005"
+title = "Code refers to hive_metastore"
+severity = "required"
+stage = 4
+source = "code"
+effort_hours = 0.1
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Change the reference to the Unity Catalog catalog that the legacy hive_metastore maps to."
+pattern = '''\bhive_metastore\.'''
+
+[[rules]]
+id = "CODE-006"
+title = "Code uses the workspace model registry"
+severity = "required"
+stage = 4
+source = "code"
+effort_hours = 0.5
+effort_cap_hours = 24
+doc = "docs/03-migrate-workspace-assets/03-modify.md#known-gaps"
+recommendation = "Use three-level model names (<catalog>.<schema>.<model>) and aliases instead of stages."
+pattern = '''(models:/[^./"'\s]+/|transition_model_version_stage|get_latest_versions)'''
+
+[[rules]]
+id = "CODE-007"
+title = "Code uses RDDs or the SparkContext"
+severity = "review"
+stage = 4
+source = "code"
+effort_hours = 0.5
+effort_cap_hours = 40
+doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
+recommendation = "Standard access mode (USER_ISOLATION) doesn't support RDD APIs. Use dedicated access mode or rewrite with DataFrames."
+pattern = '''(\bsc\.(parallelize|textFile|wholeTextFiles|broadcast|_jsc)|sparkContext\.|\.rdd\b)'''
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Effort size labels for the total estimate. Placeholders: calibrate with real migrations.
+# ----------------------------------------------------------------------------------------------------------------------
+[[effort.sizes]]
+label = "S"
+below_hours = 40
+
+[[effort.sizes]]
+label = "M"
+below_hours = 160
+
+[[effort.sizes]]
+label = "L"
+below_hours = 480
+
+[[effort.sizes]]
+label = "XL"
+below_hours = 1e9
