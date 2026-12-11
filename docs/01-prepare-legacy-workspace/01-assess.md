@@ -20,7 +20,7 @@ the exporter, a notebook on classic compute, and the REST API.
 
 - Complete [Set up your environment](../03-migrate-workspace-assets/01-setup.md). The assessment uses the same
   machine, exporter, identity, and `legacy` profile as the migration.
-- Install Python 3.11 or above on that machine.
+- Install Python 3.10 or above on that machine.
 - Make sure that you can create a cluster with Databricks Runtime 13.3 LTS or above in the legacy workspace.
 
 ## Step 1: Export the legacy workspace

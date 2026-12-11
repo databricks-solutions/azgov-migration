@@ -6,7 +6,7 @@ A deterministic assessment of a legacy workspace. See
 | File | Purpose |
 |---|---|
 | `inventory_notebook.py` | Databricks notebook (Databricks Runtime 13.3 LTS or above) that collects what the exporter doesn't export. |
-| `assess.py` | Applies the rules to the exporter output and the inventory, and writes the report. Needs Python 3.11 or above. |
+| `assess.py` | Applies the rules to the exporter output and the inventory, and writes the report. Needs Python 3.10 or above. |
 | `rules.toml` | Rules, severities, effort weights, code patterns, and supported node types. |
 | `requirements.txt` | Pinned dependencies for `assess.py`. |
 | `tests/` | Tests with a sample export and fakes for the notebook. |

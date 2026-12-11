@@ -287,3 +287,13 @@ def test_supported_node_type_patterns():
     for bad in ("Standard_DS3_v2", "Standard_E8s_v3", "Standard_F8s_v2", "Standard_L8s_v2", "Standard_D4s_v3",
                 "Standard_NC6s_v3"):
         assert not rules.node_type_supported(bad), bad
+
+
+def test_grants_only_run_does_not_use_the_api(tmp_path, monkeypatch):
+    class NoApi:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("the grants section must not create a REST client")
+
+    monkeypatch.setattr(inventory, "Api", NoApi)
+    inventory.main(fakes.FakeSpark(table_acl=True), fakes.FakeDbutils(tmp_path, {"sections": "grants"}))
+    assert read(tmp_path, "grants")["available"] is True
