@@ -378,18 +378,25 @@ def main(spark, dbutils):
         raise RuntimeError(f"This notebook needs Databricks Runtime 13.3 LTS or above. This cluster runs {version}.")
 
     ctx = dbutils.notebook.entry_point.getDbutils().notebook().getContext()
-    api = Api(ctx.apiUrl().get(), ctx.apiToken().get())
     now_ms = int(time.time() * 1000)
+    clients = {}
+
+    def api():
+        # Create the REST client only for sections that need it, so the grants section can run on a table access
+        # control cluster, where the notebook token can be restricted.
+        if "api" not in clients:
+            clients["api"] = Api(ctx.apiUrl().get(), ctx.apiToken().get())
+        return clients["api"]
 
     collectors = {
         "tables": lambda: collect_tables(spark, p["databases"], p["table_sizes"].lower() == "true", int(p["parallelism"])),
         "grants": lambda: collect_grants(spark, p["databases"]),
         "mounts": lambda: collect_mounts(dbutils),
         "dbfs": lambda: collect_dbfs(dbutils, int(p["dbfs_depth"]), int(p["dbfs_max_entries"])),
-        "activity": lambda: collect_activity(api, int(p["activity_days"]), now_ms),
-        "secrets": lambda: collect_secrets(api),
-        "init_scripts": lambda: collect_init_scripts(api),
-        "mlflow": lambda: collect_mlflow(api),
+        "activity": lambda: collect_activity(api(), int(p["activity_days"]), now_ms),
+        "secrets": lambda: collect_secrets(api()),
+        "init_scripts": lambda: collect_init_scripts(api()),
+        "mlflow": lambda: collect_mlflow(api()),
     }
     results = {}
     for name in sections:

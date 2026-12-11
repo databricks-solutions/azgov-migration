@@ -18,10 +18,14 @@ import io
 import json
 import re
 import sys
-import tomllib
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:  # Python 3.10, such as Databricks Runtime 13.3 LTS and 14.3 LTS
+    import tomli as tomllib
 
 TOOL_VERSION = "0.1.0"
 SEVERITY_ORDER = {"blocker": 0, "required": 1, "review": 2, "info": 3}
