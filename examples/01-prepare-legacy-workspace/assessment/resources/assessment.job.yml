@@ -1,0 +1,91 @@
+resources:
+  jobs:
+    assessment:
+      name: azgov-migration-assessment
+      description: >-
+        Legacy workspace assessment for the Azure Government migration. Exports the workspace, collects the
+        inventory, and writes a report to the assessment_root folder.
+      max_concurrent_runs: 1
+
+      parameters:
+        - name: assessment_root
+          default: ${var.assessment_root}
+        - name: workspace_name
+          default: ""
+        - name: collect_grants
+          # Set to true if the workspace uses table access control. The grants task needs a cluster with table access
+          # control, which fails to start if table access control isn't enabled in the workspace.
+          default: "false"
+        - name: new_node_types_path
+          # Optional: output of `databricks clusters list-node-types --output json` for the new workspace.
+          default: ""
+
+      job_clusters:
+        - job_cluster_key: main
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type_id}
+            num_workers: 0
+            data_security_mode: LEGACY_SINGLE_USER_STANDARD
+            spark_conf:
+              spark.databricks.cluster.profile: singleNode
+              spark.master: local[*]
+            custom_tags:
+              ResourceClass: SingleNode
+        - job_cluster_key: table_acl
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type_id}
+            num_workers: 1 # SHOW GRANTS needs a worker
+            data_security_mode: LEGACY_TABLE_ACL
+
+      tasks:
+        - task_key: inventory
+          job_cluster_key: main
+          notebook_task:
+            notebook_path: ../inventory_notebook.py
+            base_parameters:
+              output_path: "{{job.parameters.assessment_root}}/inventory"
+              sections: all
+
+        - task_key: export
+          job_cluster_key: main
+          notebook_task:
+            notebook_path: ../jobs/run_exporter.py
+            base_parameters:
+              output_path: "{{job.parameters.assessment_root}}/export"
+              exporter_version: ${var.exporter_version}
+              exporter_source: ${var.exporter_source}
+
+        - task_key: check_grants
+          condition_task:
+            op: EQUAL_TO
+            left: "{{job.parameters.collect_grants}}"
+            right: "true"
+
+        - task_key: grants
+          depends_on:
+            - task_key: check_grants
+              outcome: "true"
+            - task_key: inventory # runs after inventory, so its grants.json replaces the one that inventory wrote
+          job_cluster_key: table_acl
+          notebook_task:
+            notebook_path: ../inventory_notebook.py
+            base_parameters:
+              output_path: "{{job.parameters.assessment_root}}/inventory"
+              sections: grants
+
+        - task_key: assess
+          depends_on:
+            - task_key: inventory
+            - task_key: export
+            - task_key: grants
+          run_if: NONE_FAILED # runs when grants is skipped, but not when a task failed
+          job_cluster_key: main
+          notebook_task:
+            notebook_path: ../jobs/run_assess.py
+          libraries:
+            - pypi:
+                package: ${var.hcl2_package}
+            - pypi:
+                package: tomli==2.2.1

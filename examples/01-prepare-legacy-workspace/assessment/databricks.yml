@@ -1,0 +1,45 @@
+# Bundle that runs the legacy workspace assessment as a job.
+#
+# The target sets no workspace host. Select the workspace with a profile, so that the same bundle deploys to any
+# number of legacy workspaces:
+#
+#   databricks bundle deploy -t legacy -p <profile>
+#   databricks bundle run assessment -t legacy -p <profile>
+#
+# Deploy and run as the identity for the migration, a workspace admin. The job runs as the identity that deploys it.
+# See docs/01-prepare-legacy-workspace/01-assess.md.
+
+bundle:
+  name: azgov-migration-assessment
+
+include:
+  - resources/*.yml
+
+sync:
+  exclude:
+    - tests/
+    - "**/__pycache__/"
+
+variables:
+  assessment_root:
+    description: Folder for the assessment output (export, inventory, report). Any path that dbutils.fs can write.
+    default: dbfs:/FileStore/azgov-migration/assessment
+  spark_version:
+    description: Databricks Runtime for the job clusters. Must be 13.3 LTS or above and available in the workspace.
+    default: 15.4.x-scala2.12
+  node_type_id:
+    description: Node type for the job clusters. Must be available in the legacy workspace.
+    default: Standard_DS3_v2
+  exporter_version:
+    description: Databricks Terraform provider version that contains the exporter.
+    default: 1.143.0
+  exporter_source:
+    description: Folder with the provider zip file and SHA256SUMS file, for clusters without access to GitHub. Empty to download from GitHub.
+    default: ""
+  hcl2_package:
+    description: Requirement for python-hcl2. Change it if the cluster installs packages from a mirror.
+    default: python-hcl2==8.2.0
+
+targets:
+  legacy:
+    default: true

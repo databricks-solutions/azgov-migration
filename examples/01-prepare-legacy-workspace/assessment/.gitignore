@@ -1,0 +1,6 @@
+# Bundle state, runner work folders, and reports
+.databricks/
+.assessment-runs/
+reports/
+assessment-report/
+__pycache__/

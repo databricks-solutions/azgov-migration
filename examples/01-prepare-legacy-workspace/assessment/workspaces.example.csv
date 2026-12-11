@@ -1,0 +1,3 @@
+name,profile,assessment_root,collect_grants,node_type_id,spark_version
+finance-prod,legacy-finance-prod,,true,,
+hr-dev,legacy-hr-dev,,,Standard_DS4_v2,
