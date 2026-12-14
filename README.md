@@ -43,10 +43,10 @@ A workspace migration has five stages:
 1. **Prepare the legacy workspace.** Clean up assets you don't need, assess dependencies and permissions, upgrade jobs
    to Databricks Runtime 13.3 LTS or above, move artifacts out of DBFS, and move tables to external storage. None of
    this depends on the new environment, so it can start right away. To take an inventory of the workspace, run the
-   exporter against it (see [Export the legacy workspace](docs/03-migrate-workspace-assets/02-export.md)), and
-   review the clusters, jobs, mounts, init scripts, and table locations in the export. Tools that need Databricks SQL,
-   Unity Catalog, or serverless compute, such as the [UCX](https://github.com/databrickslabs/ucx) assessment, don't
-   run in the legacy environment.
+   assessment (see [Assess the legacy workspace](docs/01-prepare-legacy-workspace/01-assess.md)). It uses the
+   exporter for the workspace assets, and an inventory notebook for what the exporter doesn't export, such as Hive
+   metastore tables and DBFS mounts. Tools that need Databricks SQL, Unity Catalog, or serverless compute, such as the
+   [UCX](https://github.com/databrickslabs/ucx) assessment, don't run in the legacy environment.
 2. **Provision the new workspace.** Deploy the new workspace, its networking, and Unity Catalog. Then expose the
    artifacts you moved out of DBFS as a Unity Catalog volume, so migrated code can reference them.
 3. **Migrate workspace assets.** Export assets from the legacy workspace as Terraform code, modify the code for the new
