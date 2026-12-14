@@ -1,5 +1,5 @@
 {
-  "description": "Example mapping from legacy node types to node types that support Azure virtual network encryption. Check each new node type with `databricks clusters list-node-types --profile new` before you use it, and size for your workloads.",
+  "description": "Example mapping from legacy node types to node types that support Azure virtual network encryption. The node types that you can use depend on the Azure subscription and the region of the new workspace. Check each new node type with `databricks clusters list-node-types --profile new` before you use it, and size for your workloads.",
   "mappings": [
     { "legacy": "Standard_DS3_v2",  "new": "Standard_D4ds_v5",  "notes": "4 vCPUs. Memory 14 GiB to 16 GiB." },
     { "legacy": "Standard_DS4_v2",  "new": "Standard_D8ds_v5",  "notes": "8 vCPUs. Memory 28 GiB to 32 GiB." },

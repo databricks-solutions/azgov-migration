@@ -76,6 +76,12 @@ In the output, a node type that you can use has an empty `node_info` value. A no
 can't start has a `node_info.status` value, such as `NotEnabledOnSubscription`. A cluster with such a node type
 doesn't start, and the error can look like a capacity error (`CLOUD_PROVIDER_RESOURCE_STOCKOUT`).
 
+Azure sets which VM sizes each subscription can use in each region. Because of this, the node types that you can use
+depend on the subscription and the region of the new workspace. A mapping that works for one new workspace can fail
+for a different one. Check the node types for each new workspace. To use a node type with `NotEnabledOnSubscription`,
+ask Azure support for access to the VM size. See
+[Resolve errors for SKU not available](https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/error-sku-not-available).
+
 ## Replace credential passthrough
 
 Clusters with Microsoft Entra ID credential passthrough read storage as the user who runs the code. Unity Catalog
