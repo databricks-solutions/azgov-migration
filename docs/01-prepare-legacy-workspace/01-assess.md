@@ -16,6 +16,8 @@ The assessment doesn't use AI: the same inputs and rules always produce the same
 The legacy environment doesn't offer Databricks SQL, Unity Catalog, or serverless compute, so the assessment uses only
 the exporter, a notebook on classic compute, and the REST API.
 
+For where the assessment fits in the migration, see the [migration runbook](../runbook.md).
+
 ## Before you begin
 
 - Complete [Set up your environment](../03-migrate-workspace-assets/01-setup.md). The assessment uses the same
@@ -229,6 +231,21 @@ estimate for planning.
   rely on.
 - Systems outside the workspace that call it, such as Azure Data Factory or applications that use the REST API.
 - Jobs deployed with Databricks Asset Bundles, which the exporter doesn't export.
+
+## Use the assessment as a readiness check
+
+`assess.py` can also check that the changes for a stage are complete. With `--fail-on`, it exits with code 3 if
+there are findings of that severity or higher, so a script or pipeline can stop before the next step. It writes the
+report in both cases.
+
+| When | Command | Checks |
+|---|---|---|
+| After the stage 1 fixes in the legacy workspace ([runbook](../runbook.md#stage-1-prepare-the-legacy-workspace) step 1.6) | `python3 assess.py --export-dir export --inventory-dir inventory --fail-on blocker --stages 1` | No stage 1 blockers remain, such as old Databricks Runtime versions, DBFS init scripts, or tables in the DBFS root. |
+| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `python3 assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace can't start or legacy access modes. |
+
+For an exception that you accept, such as a cluster that you'll fix by hand after the apply, add `--allow <rule ID>`.
+The readiness check doesn't check permissions of the identity for the migration, because the export doesn't contain
+them.
 
 ## Protect the output
 
