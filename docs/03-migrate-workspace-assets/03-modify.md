@@ -26,7 +26,7 @@ The changes below are examples. Your export can need some, all, or none of them.
 | Review legacy access modes | Job clusters and cluster policies keep legacy access modes, such as `LEGACY_TABLE_ACL`, `LEGACY_PASSTHROUGH`, and `LEGACY_SINGLE_USER`. Change them to a Unity Catalog access mode (`USER_ISOLATION` or `SINGLE_USER`). See [Replace credential passthrough](#replace-credential-passthrough). |
 | Pause job schedules | The export doesn't set `pause_status`, so schedules are active in the new workspace after the apply. Pause them if the legacy jobs still run. |
 | Add Git credentials for Git folders | The export contains Git folders as `databricks_repo` resources. To create a Git folder for a private repository, the user who runs the apply must have a Git credential in the new workspace. If there is no credential, the apply fails with "No Git credential configured, but credential required for this repository". Add the Git credential in the new workspace before the apply. |
-| Remove objects that you don't need | The export can include cluster logs and Databricks Asset Bundle files from user folders. Redeploy bundle jobs with their bundle instead of with the exported code. |
+| Remove objects that you don't need | The export can include cluster logs and Databricks Asset Bundle files from user folders. It also includes the jobs that a bundle deployed. These jobs have a `deployment` block with `kind = "BUNDLE"`. Remove them from the export, and deploy their bundle to the new workspace instead, with a target for the new workspace. |
 | Provide secret values | The export doesn't include secret values unless you use `-export-secrets`. Each secret is a variable in `vars.tf`, and the apply needs a value for each one. |
 
 ## Map node types
@@ -110,7 +110,6 @@ The exporter doesn't migrate these assets. Plan for them separately.
 |---|---|
 | MLflow experiments and runs | The legacy environment doesn't support exporting MLflow experiments through the API, so the exporter doesn't export them. If you need the run history, use a separate tool to copy the experiments, or record the results that you need before the cutover. |
 | Models in the workspace model registry | The workspace model registry isn't available with Unity Catalog. Register the models that you need in Unity Catalog in the new workspace, and update the code that loads them (`models:/<catalog>.<schema>.<model>/<version>`). |
-| Jobs deployed with Databricks Asset Bundles | The exporter doesn't export jobs that a bundle deployed. Redeploy them with the bundle, with a target for the new workspace. |
 | Table data and table ACLs | The exporter doesn't create external locations or Unity Catalog grants, and it doesn't convert Hive metastore tables to Unity Catalog. See stage 4 in the [migration approach](../../README.md#migration-approach). |
 | Git credentials | Users and service principals have to add their Git credentials in the new workspace. See [Common changes](#common-changes). |
 | Paused job schedules | The export doesn't keep the paused state of a schedule. See [Common changes](#common-changes). |
