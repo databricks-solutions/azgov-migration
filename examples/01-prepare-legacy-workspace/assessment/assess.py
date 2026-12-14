@@ -240,8 +240,12 @@ def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) 
         elif r.type == "databricks_job":
             for path, d in walk(b):
                 if "existing_cluster_id" in d:
-                    out.append(Finding("JOB-001", r.type, r.display_name, r.location,
-                                       f"{path}: {d.get('task_key', '')} uses {d['existing_cluster_id']}"))
+                    # A reference, such as ${databricks_cluster.x.id}, is a cluster in the export. Any other value
+                    # is the ID of a legacy cluster, which does not exist in the new workspace.
+                    cluster_id = d["existing_cluster_id"]
+                    rule_id = "JOB-001" if isinstance(cluster_id, str) and cluster_id.startswith("${") else "JOB-005"
+                    out.append(Finding(rule_id, r.type, r.display_name, r.location,
+                                       f"{path}: {d.get('task_key', '')} uses {cluster_id}"))
                 if "spark_submit_task" in d:
                     out.append(Finding("JOB-004", r.type, r.display_name, r.location, f"{path}: {d.get('task_key', '')}"))
             for trigger in ("schedule", "trigger", "continuous"):
