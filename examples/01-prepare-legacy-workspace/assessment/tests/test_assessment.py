@@ -307,8 +307,16 @@ def test_summary_has_no_error_text(tmp_path, inventory_dir):
     assert "secret-path" in (out / "report.md").read_text()  # the report still explains what failed
 
 
+def node_types_file(tmp_path, *node_type_ids):
+    """Write a node type list of the new workspace, in the format of `databricks clusters list-node-types`."""
+    path = tmp_path / "node-types-new.json"
+    path.write_text(json.dumps({"node_types": [{"node_type_id": n} for n in node_type_ids]}))
+    return path
+
+
 def test_fail_on_blocker(tmp_path, capsys):
-    args = ["--export-dir", str(FIXTURES / "legacy_export"), "--out", str(tmp_path / "r")]
+    args = ["--export-dir", str(FIXTURES / "legacy_export"), "--out", str(tmp_path / "r"),
+            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
     assert assess.main([*args, "--fail-on", "blocker"]) == assess.GATE_FAILED
     assert "NODE-001 (blocker)" in capsys.readouterr().out
     assert (tmp_path / "r" / "report.md").exists()  # the report is written even when the check fails
@@ -324,7 +332,8 @@ def test_fail_on_passes_on_a_clean_export(tmp_path, capsys):
   data_security_mode = "USER_ISOLATION"
 }
 ''')
-    args = ["--export-dir", str(clean), "--out", str(tmp_path / "r")]
+    args = ["--export-dir", str(clean), "--out", str(tmp_path / "r"),
+            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v5"))]
     assert assess.main([*args, "--fail-on", "blocker"]) == 0
     assert "Readiness check passed" in capsys.readouterr().out
     assert assess.main([*args, "--fail-on", "review"]) == 0  # CLU-001 is info, below review
@@ -340,7 +349,8 @@ def test_fail_on_allow(tmp_path, capsys):
   data_security_mode = "USER_ISOLATION"
 }
 ''')
-    args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker"]
+    args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker",
+            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
     assert assess.main(args) == assess.GATE_FAILED
     assert assess.main([*args, "--allow", "NODE-001"]) == 0
     assert "allowed: NODE-001" in capsys.readouterr().out
@@ -360,8 +370,38 @@ def test_fail_on_stages(tmp_path, capsys):
 }
 ''')
     args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker"]
-    assert assess.main([*args, "--stages", "1"]) == 0
-    assert assess.main([*args, "--stages", "1,3"]) == assess.GATE_FAILED
+    assert assess.main([*args, "--stages", "1"]) == 0  # stage 1 doesn't need the node types of the new workspace
+    nodes = ["--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
+    assert assess.main([*args, *nodes, "--stages", "1,3"]) == assess.GATE_FAILED
     assert "in stages 1,3" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         assess.main([*args, "--stages", "one"])
+
+
+def test_fail_on_stage_3_needs_new_node_types(tmp_path, capsys):
+    # The patterns in rules.toml accept Standard_E8ds_v5, but a new workspace can list it and not start it.
+    export = tmp_path / "modified"
+    export.mkdir()
+    (export / "compute.tf").write_text('''resource "databricks_cluster" "c" {
+  cluster_name       = "c"
+  spark_version      = "15.4.x-scala2.12"
+  node_type_id       = "Standard_E8ds_v5"
+  data_security_mode = "USER_ISOLATION"
+}
+''')
+    args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker"]
+    with pytest.raises(SystemExit) as e:
+        assess.main(args)
+    assert e.value.code == 2
+    assert "needs --new-node-types" in capsys.readouterr().err
+    assert not (tmp_path / "r").exists()  # the check stops before the run
+    assert assess.main([*args, "--stages", "1"]) == 0
+
+
+def test_report_says_when_node_types_come_from_patterns(tmp_path):
+    out, _ = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"))
+    assert "checked against the patterns in rules.toml" in (out / "report.md").read_text()
+    out, _ = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"),
+                        "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6")))
+    assert "checked against the patterns in rules.toml" not in (out / "report.md").read_text()
+
