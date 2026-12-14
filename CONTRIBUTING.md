@@ -28,6 +28,7 @@ The repository is public. Everything that you commit is published.
 | Path | Contents |
 |---|---|
 | `README.md` | The purpose of the repository, the terminology, the migration approach (five stages), and the tools. It does not contain the detailed steps. |
+| `docs/runbook.md` | The steps of a migration in order. Each step links to its guide. |
 | `docs/<NN>-<stage>/` | The guide for one migration stage. `<NN>` is the stage number in the README, for example `docs/03-migrate-workspace-assets/` for stage 3. |
 | `docs/<NN>-<stage>/<NN>-<step>.md` | One page for each step of the stage, with numbers in the order that the reader does the steps, for example `01-setup.md`. |
 | `examples/<NN>-<stage>/` | Example code for the same stage. Use the same folder name as in `docs/`. |
@@ -62,6 +63,7 @@ Recommend a version only after a test from a legacy workspace to a new workspace
   - Do not use "-ing" forms, except in technical names.
   - Do not make noun clusters of more than three words.
   - Use a note to give information, not an instruction.
+  - Do not use contractions. For example, write "does not", not "doesn't".
 - Some existing pages do not obey all STE rules. When you change a page, write the text that you change in STE.
 - Wrap text at 120 characters. Table rows and long links can be longer.
 - For callouts, use GitHub alerts: `> [!NOTE]`, `> [!IMPORTANT]`, and `> [!WARNING]`.
@@ -100,7 +102,7 @@ Recommend a version only after a test from a legacy workspace to a new workspace
   - `docs`: new or changed guide content
   - `ci` and `chore`: repository configuration and maintenance
 - For the scope, use the step or the part that the change affects, for example `setup`, `export`, `modify`, `apply`,
-  or `exporter`.
+  `exporter`, or `assessment`.
 - Make one commit for each topic.
 - Add `!` after the type for a breaking change. A breaking change makes the existing scripts or commands of a
   customer fail, for example when a script option or the output of a script changes. A page that moves or gets a
@@ -108,6 +110,7 @@ Recommend a version only after a test from a legacy workspace to a new workspace
 - The repository uses semantic versions. Each release has a `vX.Y.Z` tag and a GitHub release. A `feat` commit
   increases the minor version, a `fix` commit increases the patch version, and a breaking change increases the major
   version.
-- Make a branch from `main` for each change, and open a pull request to `main`. The code owners review each pull
-  request. Do not push directly to `main`.
+- Make a branch for each change. Start it from `main`, or from the release branch (`release/<name>`) that collects
+  the changes for the next version. Open the pull request to the same branch. The code owners review each pull
+  request. Do not push directly to `main` or to a release branch.
 - If you squash a pull request, use a Conventional Commits title for the pull request.

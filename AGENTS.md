@@ -22,9 +22,12 @@ These terms are not proper nouns. Do not capitalize them in a sentence. Do not u
 
 | Path | Contents |
 |---|---|
+| `docs/runbook.md` | The steps of a migration in order, with the guide and the check for each step. |
 | `docs/<NN>-<stage>/` | The guide for one migration stage. `<NN>` is the stage number in the README. |
+| `docs/01-prepare-legacy-workspace/` | Stage 1: assess the legacy workspace. |
 | `docs/03-migrate-workspace-assets/` | Stage 3: set up, export, modify, and apply. Read the pages in their number order. |
 | `examples/<NN>-<stage>/` | Example code for the stage with the same number, for example `install-exporter.sh`. |
+| `examples/01-prepare-legacy-workspace/assessment/` | The assessment: an inventory notebook, `assess.py`, and the rules in `rules.toml`. |
 
 ## Migration approach
 
@@ -61,6 +64,9 @@ The guides depend on this tested behavior:
   keeps the legacy cluster ID as text (`existing_cluster_id`). The apply then fails for that job.
 - **Secret scopes.** The exporter exports an Azure Key Vault-backed scope as a Databricks-backed scope without
   secrets.
+- **Bundle jobs.** The exporter exports jobs that a bundle deployed. These jobs have a `deployment` block with
+  `kind = "BUNDLE"`. Deploy their bundle to the new workspace instead.
+- **Tables.** The exporter does not export Hive metastore tables. The assessment inventory notebook collects them.
 - **Node types.** Map node types in the modify step. The `-nodeTypeMappingFile` option works only from one cloud to
   a different cloud. To find the node types that the new workspace can start, examine `node_info.status` in the
   output of `databricks clusters list-node-types`.
