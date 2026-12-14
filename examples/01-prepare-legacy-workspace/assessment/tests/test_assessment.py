@@ -346,3 +346,22 @@ def test_fail_on_allow(tmp_path, capsys):
     assert "allowed: NODE-001" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         assess.main([*args, "--allow", "NOPE-001"])
+
+
+def test_fail_on_stages(tmp_path, capsys):
+    export = tmp_path / "legacy"
+    export.mkdir()
+    # Stage 1 is done (supported runtime, no DBFS init scripts), but the node type is a stage 3 change.
+    (export / "compute.tf").write_text('''resource "databricks_cluster" "c" {
+  cluster_name       = "c"
+  spark_version      = "13.3.x-scala2.12"
+  node_type_id       = "Standard_DS3_v2"
+  data_security_mode = "SINGLE_USER"
+}
+''')
+    args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker"]
+    assert assess.main([*args, "--stages", "1"]) == 0
+    assert assess.main([*args, "--stages", "1,3"]) == assess.GATE_FAILED
+    assert "in stages 1,3" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        assess.main([*args, "--stages", "one"])
