@@ -165,8 +165,8 @@ stage = 3
 source = "export"
 effort_hours = 0.25
 effort_cap_hours = 16
-doc = "docs/03-migrate-workspace-assets/02-export.md#decide-which-clusters-to-export"
-recommendation = "Change the task to a job cluster, or export the all-purpose cluster with the job."
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Change the task to a job cluster."
 
 [[rules]]
 id = "JOB-002"
@@ -218,7 +218,7 @@ severity = "info"
 stage = 3
 source = "export"
 effort_hours = 0.0
-doc = "docs/03-migrate-workspace-assets/02-export.md#decide-which-clusters-to-export"
+doc = "docs/03-migrate-workspace-assets/02-export.md#do-not-export-all-purpose-clusters"
 recommendation = "Decide whether to recreate the cluster in the new workspace."
 
 [[rules]]
@@ -439,7 +439,7 @@ severity = "info"
 stage = 1
 source = "inventory"
 effort_hours = 0.0
-doc = "docs/03-migrate-workspace-assets/02-export.md#decide-which-clusters-to-export"
+doc = "docs/03-migrate-workspace-assets/02-export.md#limit-the-export"
 recommendation = "Confirm with the owner whether to migrate the job. Leaving it out reduces the migration scope."
 
 # ----------------------------------------------------------------------------------------------------------------------
