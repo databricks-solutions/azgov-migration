@@ -74,7 +74,13 @@ to.
 
 ## Repository contents
 
-Guides are organized by migration stage. Guides for the other stages will be added and linked here.
+Guides are organized by migration stage. Guides for the other stages will be added and linked here. The
+[migration runbook](docs/runbook.md) lists the steps of a migration in order, and links to the guide for each step.
+
+**Stage 1: Prepare the legacy workspace**
+
+1. [Assess the legacy workspace](docs/01-prepare-legacy-workspace/01-assess.md): Run the export, the inventory
+   notebook, and `assess.py`, and use the report to plan the migration.
 
 **Stage 3: Migrate workspace assets**
 
@@ -87,6 +93,8 @@ Guides are organized by migration stage. Guides for the other stages will be add
 
 **Examples**
 
+- [`assessment/`](examples/01-prepare-legacy-workspace/assessment/): The assessment of a legacy workspace: the
+  inventory notebook, `assess.py`, the rules, and a bundle that runs them as a job.
 - [`install-exporter.sh`](examples/03-migrate-workspace-assets/install-exporter.sh): Installs a pinned exporter
   version and verifies its checksum.
 - [`node-type-mapping.example.json`](examples/03-migrate-workspace-assets/node-type-mapping.example.json): A starting
