@@ -94,6 +94,41 @@ Guides are organized by migration stage. Guides for the other stages will be add
 - [`workspace-settings.example.tf`](examples/03-migrate-workspace-assets/workspace-settings.example.tf): Workspace
   settings to manage in code for the new workspace, instead of exporting them from the legacy workspace.
 
+## Migration bundle
+
+The bundle in [`databricks.yml`](databricks.yml) loads exports into tables in the new workspace, and checks them. It
+deploys a job that loads the exports, a pipeline with one view for each check, and a dashboard. Run the commands from
+the root of your copy of this repository. You need the Databricks CLI, [uv](https://docs.astral.sh/uv/) to build the
+Python wheel, serverless compute in the new workspace, and a catalog for the tables.
+
+1. Export each legacy workspace into its own folder in `export/`. The script uses the profile `legacy` and the
+   exporter from `install-exporter.sh`, and it saves the secret scope list:
+
+   ```sh
+   databricks bundle run export --profile new --var catalog=<catalog> --var export_name=<name>
+   ```
+
+2. Upload the exports, and deploy the job, the pipeline, and the dashboard:
+
+   ```sh
+   databricks bundle deploy --profile new --var catalog=<catalog>
+   ```
+
+   The bundle uploads only the `.tf` files and `legacy-secret-scopes.json` from `export/`. It does not upload
+   `.tfvars` files, notebooks, or workspace files.
+
+3. Load the exports and refresh the checks:
+
+   ```sh
+   databricks bundle run refresh --profile new --var catalog=<catalog>
+   ```
+
+4. Open the `azgov-migration status` dashboard. In the `dev` target, its name starts with `[dev <user>]`. The view
+   `check_results` has one row for each FAIL or WARN result.
+
+The CLI keeps a local deployment cache for each bundle target. If you deploy the same target to two workspaces, the
+second deploy fails. Use a different target for each new workspace.
+
 ## Getting help
 
 Contact your Databricks account team with questions about your migration. If you find a problem with this repository,
