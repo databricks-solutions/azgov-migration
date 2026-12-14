@@ -7,6 +7,9 @@ always produce the same output.
 
 Usage:
   python3 assess.py --export-dir export --inventory-dir inventory --out assessment-report
+
+Readiness check on the modified export before the apply (exits with code 3 if blockers remain):
+  python3 assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker --out readiness
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ DIRECT_STORAGE_CONF = re.compile(r"^(spark\.hadoop\.)?fs\.azure\.(account|sas)")
 NODE_TYPE_TEXT = re.compile(r"\bStandard_[A-Za-z0-9_\-]+")
 DBR_TEXT = re.compile(r"\b\d+\.\d+\.x-[A-Za-z0-9.\-]+")
 MD_DETAIL_LIMIT = 50
+GATE_FAILED = 3  # exit code when --fail-on finds findings (argparse uses 2 for usage errors)
 
 
 @dataclass(frozen=True)
@@ -683,6 +687,11 @@ def main(argv=None):
     parser.add_argument("--exclude-code-paths", default=r"(^|/)\.bundle/azgov-migration-assessment/",
                         help="Regular expression for exported code paths to skip (default: the assessment bundle)")
     parser.add_argument("--out", type=Path, default=Path("assessment-report"), help="Output directory")
+    parser.add_argument("--fail-on", choices=["blocker", "required", "review"],
+                        help=f"Exit with code {GATE_FAILED} if there are findings of this severity or higher. Use it "
+                             "as a readiness check on the modified export before the apply.")
+    parser.add_argument("--allow", action="append", default=[], metavar="RULE_ID",
+                        help="Rule that doesn't fail the check, for an accepted exception. Can be repeated.")
     args = parser.parse_args(argv)
     if not args.export_dir and not args.inventory_dir:
         parser.error("pass --export-dir, --inventory-dir, or both")
@@ -698,7 +707,26 @@ def main(argv=None):
     print(f"Wrote {', '.join(outputs)} to {args.out}")
     print("Findings: " + ", ".join(f"{k} {v}" for k, v in summary["findings_by_severity"].items()))
     print(f"Estimated effort: {summary['effort_hours_total']} hours ({summary['effort_size']})")
+    if args.fail_on:
+        rules = Rules(args.rules, None)
+        unknown = sorted(set(args.allow) - set(rules.by_id))
+        if unknown:
+            parser.error(f"unknown rule IDs in --allow: {', '.join(unknown)}")
+        failing = gate_failures(rules, summary["findings_by_rule"], args.fail_on, set(args.allow))
+        if failing:
+            print(f"Readiness check failed: findings at severity {args.fail_on} or higher:")
+            for rule_id, n in failing:
+                print(f"  {rule_id} ({rules.by_id[rule_id]['severity']}): {n} - {rules.by_id[rule_id]['title']}")
+            return GATE_FAILED
+        print(f"Readiness check passed: no findings at severity {args.fail_on} or higher"
+              + (f" (allowed: {', '.join(sorted(args.allow))})" if args.allow else "") + ".")
     return 0
+
+
+def gate_failures(rules: Rules, counts: dict, fail_on: str, allow: set[str]) -> list[tuple[str, int]]:
+    limit = SEVERITY_ORDER[fail_on]
+    return sorted((rule_id, n) for rule_id, n in counts.items()
+                  if n and rule_id not in allow and SEVERITY_ORDER[rules.by_id[rule_id]["severity"]] <= limit)
 
 
 if __name__ == "__main__":

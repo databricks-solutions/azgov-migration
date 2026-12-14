@@ -305,3 +305,44 @@ def test_summary_has_no_error_text(tmp_path, inventory_dir):
     out, _ = run_assess(tmp_path, "--inventory-dir", str(inventory_dir))
     assert "secret-path" not in (out / "summary.json").read_text()
     assert "secret-path" in (out / "report.md").read_text()  # the report still explains what failed
+
+
+def test_fail_on_blocker(tmp_path, capsys):
+    args = ["--export-dir", str(FIXTURES / "legacy_export"), "--out", str(tmp_path / "r")]
+    assert assess.main([*args, "--fail-on", "blocker"]) == assess.GATE_FAILED
+    assert "NODE-001 (blocker)" in capsys.readouterr().out
+    assert (tmp_path / "r" / "report.md").exists()  # the report is written even when the check fails
+
+
+def test_fail_on_passes_on_a_clean_export(tmp_path, capsys):
+    clean = tmp_path / "modified"
+    clean.mkdir()
+    (clean / "compute.tf").write_text('''resource "databricks_cluster" "c" {
+  cluster_name       = "c"
+  spark_version      = "15.4.x-scala2.12"
+  node_type_id       = "Standard_E8ds_v5"
+  data_security_mode = "USER_ISOLATION"
+}
+''')
+    args = ["--export-dir", str(clean), "--out", str(tmp_path / "r")]
+    assert assess.main([*args, "--fail-on", "blocker"]) == 0
+    assert "Readiness check passed" in capsys.readouterr().out
+    assert assess.main([*args, "--fail-on", "review"]) == 0  # CLU-001 is info, below review
+
+
+def test_fail_on_allow(tmp_path, capsys):
+    export = tmp_path / "modified"
+    export.mkdir()
+    (export / "compute.tf").write_text('''resource "databricks_cluster" "c" {
+  cluster_name       = "c"
+  spark_version      = "15.4.x-scala2.12"
+  node_type_id       = "Standard_DS3_v2"
+  data_security_mode = "USER_ISOLATION"
+}
+''')
+    args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker"]
+    assert assess.main(args) == assess.GATE_FAILED
+    assert assess.main([*args, "--allow", "NODE-001"]) == 0
+    assert "allowed: NODE-001" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        assess.main([*args, "--allow", "NOPE-001"])
