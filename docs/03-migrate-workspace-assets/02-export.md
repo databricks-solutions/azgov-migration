@@ -12,27 +12,22 @@ directory. Complete [Set up your environment](01-setup.md) first.
 DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf -services=all,-settings,-wsconf -directory=export
 ```
 
-This command exports all supported assets except workspace settings, and writes them to the `export` directory.
+This command exports all supported assets except workspace settings. It writes them to the `export` directory.
 
-### Why the command omits workspace settings
+The exporter adds each service in `-listing` to `-services`. To prevent the export of a service, remove it from both
+options.
+
+### Do not export workspace settings
 
 The `settings` and `wsconf` services export the settings of the legacy workspace (`databricks_workspace_setting_v2`
-and `databricks_workspace_conf` resources). If you apply them, they overwrite the settings of the new workspace with
-the legacy values. For example, they can turn off `enforceUserIsolation` and `disable_legacy_dbfs` in the new
-workspace. Configure the settings of the new workspace separately.
+and `databricks_workspace_conf` resources). An apply of these resources overwrites the settings of the new workspace
+with the legacy values. For example, it can turn off `enforceUserIsolation` and `disable_legacy_dbfs` in the new
+workspace.
 
-Manage the settings of the new workspace in code, together with the code that provisions the workspace, such as your
-[Security Reference Architecture](https://github.com/databricks/terraform-databricks-sra/tree/main/azure)
+Manage the settings of the new workspace separately, in code, together with the code that provisions the workspace,
+such as your [Security Reference Architecture](https://github.com/databricks/terraform-databricks-sra/tree/main/azure)
 configuration. For a starting point, see
-[`workspace-settings.example.tf`](../../examples/03-migrate-workspace-assets/workspace-settings.example.tf). To see
-which legacy settings the customer depends on, you can export them to a separate directory for review, without
-applying them:
-
-```sh
-DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=settings,wsconf -services=settings,wsconf -directory=legacy-settings
-```
-
-The exporter adds each service in `-listing` to `-services`, so omit the two services from both options.
+[`workspace-settings.example.tf`](../../examples/03-migrate-workspace-assets/workspace-settings.example.tf).
 
 ## Decide which clusters to export
 
