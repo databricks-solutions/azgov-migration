@@ -690,6 +690,9 @@ def main(argv=None):
     parser.add_argument("--fail-on", choices=["blocker", "required", "review"],
                         help=f"Exit with code {GATE_FAILED} if there are findings of this severity or higher. Use it "
                              "as a readiness check on the modified export before the apply.")
+    parser.add_argument("--stages", default="1,2,3,4,5",
+                        help="Comma-separated migration stages whose rules --fail-on checks (default: all). For "
+                             "example, 1 checks that the stage 1 fixes in the legacy workspace are complete.")
     parser.add_argument("--allow", action="append", default=[], metavar="RULE_ID",
                         help="Rule that doesn't fail the check, for an accepted exception. Can be repeated.")
     args = parser.parse_args(argv)
@@ -712,9 +715,14 @@ def main(argv=None):
         unknown = sorted(set(args.allow) - set(rules.by_id))
         if unknown:
             parser.error(f"unknown rule IDs in --allow: {', '.join(unknown)}")
-        failing = gate_failures(rules, summary["findings_by_rule"], args.fail_on, set(args.allow))
+        try:
+            stages = {int(x) for x in args.stages.split(",") if x.strip()}
+        except ValueError:
+            parser.error(f"--stages must be comma-separated numbers, not {args.stages!r}")
+        failing = gate_failures(rules, summary["findings_by_rule"], args.fail_on, set(args.allow), stages)
         if failing:
-            print(f"Readiness check failed: findings at severity {args.fail_on} or higher:")
+            print(f"Readiness check failed: findings at severity {args.fail_on} or higher in stages "
+                  f"{','.join(map(str, sorted(stages)))}:")
             for rule_id, n in failing:
                 print(f"  {rule_id} ({rules.by_id[rule_id]['severity']}): {n} - {rules.by_id[rule_id]['title']}")
             return GATE_FAILED
@@ -723,10 +731,14 @@ def main(argv=None):
     return 0
 
 
-def gate_failures(rules: Rules, counts: dict, fail_on: str, allow: set[str]) -> list[tuple[str, int]]:
+def gate_failures(rules: Rules, counts: dict, fail_on: str, allow: set[str],
+                  stages: set[int] | None = None) -> list[tuple[str, int]]:
     limit = SEVERITY_ORDER[fail_on]
-    return sorted((rule_id, n) for rule_id, n in counts.items()
-                  if n and rule_id not in allow and SEVERITY_ORDER[rules.by_id[rule_id]["severity"]] <= limit)
+    return sorted(
+        (rule_id, n) for rule_id, n in counts.items()
+        if n and rule_id not in allow and SEVERITY_ORDER[rules.by_id[rule_id]["severity"]] <= limit
+        and (stages is None or rules.by_id[rule_id]["stage"] in stages)
+    )
 
 
 if __name__ == "__main__":
