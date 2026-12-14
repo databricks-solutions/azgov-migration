@@ -1,0 +1,395 @@
+{
+  "datasets": [
+    {
+      "name": "ds_summary",
+      "displayName": "Check summary",
+      "queryLines": [
+        "SELECT export_id, check_id, title, result, fail_count, warn_count ",
+        "FROM check_summary ",
+        "ORDER BY export_id, check_id"
+      ]
+    },
+    {
+      "name": "ds_results",
+      "displayName": "Check results",
+      "queryLines": [
+        "SELECT export_id, check_id, status, message, file, line, address, block_path ",
+        "FROM check_results ",
+        "ORDER BY export_id, check_id, CASE status WHEN 'FAIL' THEN 0 ELSE 1 END, file, line"
+      ]
+    },
+    {
+      "name": "ds_clusters",
+      "displayName": "Cluster specs",
+      "queryLines": [
+        "SELECT export_id, address, block_path, spark_version, node_type_id, data_security_mode, file, line ",
+        "FROM silver_cluster_specs ",
+        "ORDER BY export_id, file, line"
+      ]
+    },
+    {
+      "name": "ds_fail",
+      "displayName": "FAIL results",
+      "queryLines": [
+        "SELECT r.export_id, r.check_id, s.title, r.message, r.address, r.block_path, r.file, r.line ",
+        "FROM check_results r ",
+        "JOIN check_summary s ON s.export_id = r.export_id AND s.check_id = r.check_id ",
+        "WHERE r.status = 'FAIL' ",
+        "ORDER BY r.export_id, r.check_id, r.file, r.line"
+      ]
+    },
+    {
+      "name": "ds_resources",
+      "displayName": "Resources",
+      "queryLines": [
+        "SELECT export_id, resource_type, address ",
+        "FROM silver_resources"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "status",
+      "displayName": "Status",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Migration export checks\n",
+                "\n",
+                "Results of the checks on the exported Terraform of each legacy workspace. FAIL: change this before the apply. WARN: examine this."
+              ]
+            }
+          },
+          "position": {"x": 0, "y": 0, "width": 8, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "filter-export",
+            "queries": [
+              {
+                "name": "ds_summary_export_id",
+                "query": {
+                  "datasetName": "ds_summary",
+                  "fields": [{"name": "export_id", "expression": "`export_id`"}],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_results_export_id",
+                "query": {
+                  "datasetName": "ds_results",
+                  "fields": [{"name": "export_id", "expression": "`export_id`"}],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_clusters_export_id",
+                "query": {
+                  "datasetName": "ds_clusters",
+                  "fields": [{"name": "export_id", "expression": "`export_id`"}],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_fail_export_id",
+                "query": {
+                  "datasetName": "ds_fail",
+                  "fields": [{"name": "export_id", "expression": "`export_id`"}],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_resources_export_id",
+                "query": {
+                  "datasetName": "ds_resources",
+                  "fields": [{"name": "export_id", "expression": "`export_id`"}],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {"fieldName": "export_id", "displayName": "Export", "queryName": "ds_summary_export_id"},
+                  {"fieldName": "export_id", "displayName": "Export", "queryName": "ds_results_export_id"},
+                  {"fieldName": "export_id", "displayName": "Export", "queryName": "ds_clusters_export_id"},
+                  {"fieldName": "export_id", "displayName": "Export", "queryName": "ds_fail_export_id"},
+                  {"fieldName": "export_id", "displayName": "Export", "queryName": "ds_resources_export_id"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Export"}
+            }
+          },
+          "position": {"x": 8, "y": 0, "width": 4, "height": 2}
+        },
+        {
+          "widget": {
+            "name": "kpi-exports",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "ds_summary",
+                "fields": [{"name": "countdistinct(export_id)", "expression": "COUNT(DISTINCT `export_id`)"}],
+                "disaggregated": false
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {"value": {"fieldName": "countdistinct(export_id)", "displayName": "Exports"}},
+              "frame": {"showTitle": true, "title": "Exports"}
+            }
+          },
+          "position": {"x": 0, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "kpi-resources",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "ds_resources",
+                "fields": [{"name": "count(*)", "expression": "COUNT(`*`)"}],
+                "disaggregated": false
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {"value": {"fieldName": "count(*)", "displayName": "Resources"}},
+              "frame": {"showTitle": true, "title": "Resources"}
+            }
+          },
+          "position": {"x": 3, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "kpi-fail",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "ds_summary",
+                "fields": [{"name": "sum(fail_count)", "expression": "SUM(`fail_count`)"}],
+                "disaggregated": false
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {"value": {"fieldName": "sum(fail_count)", "displayName": "FAIL results"}},
+              "frame": {"showTitle": true, "title": "FAIL results"}
+            }
+          },
+          "position": {"x": 6, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "kpi-warn",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "ds_summary",
+                "fields": [{"name": "sum(warn_count)", "expression": "SUM(`warn_count`)"}],
+                "disaggregated": false
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {"value": {"fieldName": "sum(warn_count)", "displayName": "WARN results"}},
+              "frame": {"showTitle": true, "title": "WARN results"}
+            }
+          },
+          "position": {"x": 9, "y": 2, "width": 3, "height": 3}
+        },
+        {
+          "widget": {
+            "name": "fail-table",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "ds_fail",
+                "fields": [
+                  {"name": "export_id", "expression": "`export_id`"},
+                  {"name": "check_id", "expression": "`check_id`"},
+                  {"name": "title", "expression": "`title`"},
+                  {"name": "message", "expression": "`message`"},
+                  {"name": "address", "expression": "`address`"},
+                  {"name": "block_path", "expression": "`block_path`"},
+                  {"name": "file", "expression": "`file`"},
+                  {"name": "line", "expression": "`line`"}
+                ],
+                "disaggregated": true
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "export_id", "displayName": "Export"},
+                  {"fieldName": "check_id", "displayName": "Check"},
+                  {"fieldName": "title", "displayName": "Title"},
+                  {"fieldName": "message", "displayName": "Problem"},
+                  {"fieldName": "address", "displayName": "Resource"},
+                  {"fieldName": "block_path", "displayName": "Block"},
+                  {"fieldName": "file", "displayName": "File"},
+                  {"fieldName": "line", "displayName": "Line"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "FAIL results: change these before the apply"}
+            }
+          },
+          "position": {"x": 0, "y": 5, "width": 12, "height": 7}
+        },
+        {
+          "widget": {
+            "name": "summary-table",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "ds_summary",
+                "fields": [
+                  {"name": "export_id", "expression": "`export_id`"},
+                  {"name": "check_id", "expression": "`check_id`"},
+                  {"name": "title", "expression": "`title`"},
+                  {"name": "result", "expression": "`result`"},
+                  {"name": "fail_count", "expression": "`fail_count`"},
+                  {"name": "warn_count", "expression": "`warn_count`"}
+                ],
+                "disaggregated": true
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "export_id", "displayName": "Export"},
+                  {"fieldName": "check_id", "displayName": "Check"},
+                  {"fieldName": "title", "displayName": "Title"},
+                  {
+                    "fieldName": "result",
+                    "displayName": "Result",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {"condition": {"operand": {"type": "data-value", "value": "FAIL"}, "operator": "="},
+                         "backgroundColor": {"hex": "#FF7E5C"}},
+                        {"condition": {"operand": {"type": "data-value", "value": "WARN"}, "operator": "="},
+                         "backgroundColor": {"hex": "#FFD84A"}},
+                        {"condition": {"operand": {"type": "data-value", "value": "PASS"}, "operator": "="},
+                         "backgroundColor": {"hex": "#99DDB4"}}
+                      ]
+                    }
+                  },
+                  {"fieldName": "fail_count", "displayName": "FAIL"},
+                  {"fieldName": "warn_count", "displayName": "WARN"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Result of each check"}
+            }
+          },
+          "position": {"x": 0, "y": 12, "width": 12, "height": 5}
+        },
+        {
+          "widget": {
+            "name": "results-table",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "ds_results",
+                "fields": [
+                  {"name": "export_id", "expression": "`export_id`"},
+                  {"name": "check_id", "expression": "`check_id`"},
+                  {"name": "status", "expression": "`status`"},
+                  {"name": "message", "expression": "`message`"},
+                  {"name": "file", "expression": "`file`"},
+                  {"name": "line", "expression": "`line`"},
+                  {"name": "address", "expression": "`address`"},
+                  {"name": "block_path", "expression": "`block_path`"}
+                ],
+                "disaggregated": true
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "export_id", "displayName": "Export"},
+                  {"fieldName": "check_id", "displayName": "Check"},
+                  {"fieldName": "status", "displayName": "Status"},
+                  {"fieldName": "message", "displayName": "Message"},
+                  {"fieldName": "file", "displayName": "File"},
+                  {"fieldName": "line", "displayName": "Line"},
+                  {"fieldName": "address", "displayName": "Resource"},
+                  {"fieldName": "block_path", "displayName": "Block"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "FAIL and WARN results"}
+            }
+          },
+          "position": {"x": 0, "y": 17, "width": 12, "height": 6}
+        },
+        {
+          "widget": {
+            "name": "clusters-table",
+            "queries": [{
+              "name": "main_query",
+              "query": {
+                "datasetName": "ds_clusters",
+                "fields": [
+                  {"name": "export_id", "expression": "`export_id`"},
+                  {"name": "address", "expression": "`address`"},
+                  {"name": "block_path", "expression": "`block_path`"},
+                  {"name": "spark_version", "expression": "`spark_version`"},
+                  {"name": "node_type_id", "expression": "`node_type_id`"},
+                  {"name": "data_security_mode", "expression": "`data_security_mode`"},
+                  {"name": "file", "expression": "`file`"},
+                  {"name": "line", "expression": "`line`"}
+                ],
+                "disaggregated": true
+              }
+            }],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {"fieldName": "export_id", "displayName": "Export"},
+                  {"fieldName": "address", "displayName": "Resource"},
+                  {"fieldName": "block_path", "displayName": "Block"},
+                  {"fieldName": "spark_version", "displayName": "DBR"},
+                  {"fieldName": "node_type_id", "displayName": "Node type"},
+                  {"fieldName": "data_security_mode", "displayName": "Access mode"},
+                  {"fieldName": "file", "displayName": "File"},
+                  {"fieldName": "line", "displayName": "Line"}
+                ]
+              },
+              "frame": {"showTitle": true, "title": "Inventory: cluster specs"}
+            }
+          },
+          "position": {"x": 0, "y": 23, "width": 12, "height": 6}
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {"light": "#FCFCFC", "dark": "#1F272D"},
+      "widgetBackgroundColor": {"light": "#FFFFFF", "dark": "#11171C"},
+      "fontColor": {"light": "#11171C", "dark": "#E8ECF0"},
+      "selectionColor": {"light": "#2272B4", "dark": "#8ACAFF"},
+      "visualizationColors": ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9"],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}

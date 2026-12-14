@@ -1,0 +1,88 @@
+# Declarative Automation Bundle for the migration checks.
+#
+# It uploads the exports in export/ (one folder for each legacy workspace), and deploys a job that loads them into
+# tables, a pipeline with the silver tables and the check views, and a dashboard.
+# The file has no workspace host. Select the new workspace with a profile, for example:
+#   databricks bundle deploy --profile new --var catalog=<catalog>
+bundle:
+  name: azgov-migration
+
+include:
+  - resources/*.yml
+
+artifacts:
+  python_artifact:
+    type: whl
+    build: uv build --wheel
+
+sync:
+  # Upload only the pipeline code and the exports.
+  paths:
+    - ./pipeline
+    - ./export
+  # export/ is in .gitignore, so nothing in it is uploaded unless it is included here. Include only the files that
+  # the tables use. So .tfvars files (with secret values, if the export used -export-secrets), notebooks, and
+  # workspace files are never uploaded.
+  include:
+    - export/**/*.tf
+    - export/**/legacy-secret-scopes.json
+
+variables:
+  catalog:
+    description: The catalog for the migration tables. The bundle creates a schema in it.
+  schema:
+    description: The schema for the migration tables.
+    default: azgov_migration
+  warehouse_id:
+    description: The SQL warehouse for the dashboard. The default is the warehouse with this name.
+    lookup:
+      warehouse: Serverless Starter Warehouse
+  export_name:
+    description: For the export script. The folder in export/ for this legacy workspace, for example its name.
+    default: ""
+  legacy_profile:
+    description: For the export script. The configuration profile of the legacy workspace.
+    default: legacy
+  exporter_binary:
+    description: For the export script. The provider binary. The default is the binary that install-exporter.sh installs.
+    default: ""
+
+# Run the export with: databricks bundle run export --profile new --var export_name=<name>
+scripts:
+  export:
+    content: |
+      set -eu
+      if [ -z "$EXPORT_NAME" ]; then
+        echo "Set the folder name for this legacy workspace: --var export_name=<name>" >&2
+        exit 2
+      fi
+      # The script starts in the current folder. Find the bundle root, so that the export goes to export/.
+      root="$PWD"
+      while [ ! -f "$root/databricks.yml" ] && [ "$root" != "/" ]; do root=$(dirname "$root"); done
+      # The bundle gives the script the authentication of its target (the new workspace). The export reads the
+      # legacy workspace, so remove all DATABRICKS_* variables and select the profile of the legacy workspace.
+      for v in $(env | sed -n 's/^\(DATABRICKS_[A-Z0-9_]*\)=.*/\1/p'); do unset "$v"; done
+      export DATABRICKS_CONFIG_PROFILE="$LEGACY_PROFILE"
+      bin="$EXPORTER_BINARY"
+      if [ -z "$bin" ]; then
+        bin=$(ls "$HOME"/.databricks-exporter/1.143.0/*/terraform-provider-databricks_v1.143.0 2>/dev/null | head -n 1)
+      fi
+      if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+        echo "Exporter not found. Run install-exporter.sh, or set --var exporter_binary=<path>." >&2
+        exit 2
+      fi
+      dir="$root/export/$EXPORT_NAME"
+      echo "Exporting the legacy workspace of profile $LEGACY_PROFILE to $dir"
+      "$bin" exporter -skip-interactive \
+        -listing=all,-settings,-wsconf,-compute -services=all,-settings,-wsconf,-compute -directory="$dir"
+      databricks secrets list-scopes --output json > "$dir/legacy-secret-scopes.json"
+      echo "Done. To upload the export, run: databricks bundle deploy"
+    env:
+      EXPORT_NAME: ${var.export_name}
+      LEGACY_PROFILE: ${var.legacy_profile}
+      EXPORTER_BINARY: ${var.exporter_binary}
+
+targets:
+  dev:
+    mode: development
+    default: true

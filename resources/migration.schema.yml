@@ -1,0 +1,6 @@
+resources:
+  schemas:
+    migration:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: Tables and checks for a migration from the legacy environment to the new environment.

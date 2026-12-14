@@ -1,0 +1,9 @@
+# Dashboard with the results of the checks and an inventory of the cluster specs.
+resources:
+  dashboards:
+    migration_status:
+      display_name: azgov-migration status
+      file_path: ../dashboards/status.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      dataset_schema: ${resources.schemas.migration.name}

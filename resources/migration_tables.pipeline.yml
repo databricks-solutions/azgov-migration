@@ -1,0 +1,12 @@
+# Silver tables and check views, from the bronze tables that the refresh job loads.
+resources:
+  pipelines:
+    migration_tables:
+      name: azgov-migration-tables
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.migration.name}
+      serverless: true
+      root_path: ../pipeline
+      libraries:
+        - glob:
+            include: ../pipeline/transformations/**

@@ -1,0 +1,29 @@
+# Loads the uploaded exports into the bronze tables, and then refreshes the pipeline.
+resources:
+  jobs:
+    refresh:
+      name: azgov-migration-refresh
+      tasks:
+        - task_key: load_bronze
+          python_wheel_task:
+            package_name: azgov_migration
+            entry_point: load_bronze
+            parameters:
+              - --export-root
+              - ${workspace.file_path}/export
+              - --catalog
+              - ${var.catalog}
+              - --schema
+              - ${resources.schemas.migration.name}
+          environment_key: default
+        - task_key: refresh_tables
+          depends_on:
+            - task_key: load_bronze
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.migration_tables.id}
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../dist/*.whl
