@@ -80,4 +80,20 @@ grep -l existing_cluster_id export/*.tf
 - Azure Key Vault-backed secret scopes are exported as Databricks-backed scopes without secrets. See
   [Modify the exported Terraform](03-modify.md).
 
+## Export again for the migration and the cutover
+
+Export the legacy workspace again for each apply. Don't apply an export from earlier in the migration, such as the
+export for the assessment:
+
+- The fixes that you make in the legacy workspace before the migration, such as Databricks Runtime upgrades and
+  moving files out of DBFS, aren't in an earlier export.
+- Users keep changing notebooks, jobs, and permissions in the legacy workspace until the cutover.
+- The `-incremental` option doesn't replace a full export. It detects changes only for notebooks and a few other
+  resource types, and it doesn't detect deleted clusters, jobs, and most other resources.
+
+Instead, reuse what you build from an earlier export: the mapping tables (node types, service principal application
+IDs, user names, and groups) and the scripts that make the changes in
+[Modify the exported Terraform](03-modify.md). You can then run the same changes on each new export. Make a final
+export during a change freeze just before the cutover.
+
 Next: [Modify the exported Terraform](03-modify.md)
