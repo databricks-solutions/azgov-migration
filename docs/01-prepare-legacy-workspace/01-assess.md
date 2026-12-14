@@ -255,3 +255,10 @@ them.
 The export contains the source of every notebook, and the inventory contains table locations, principal names, and
 Key Vault names. Treat both, and the report, as sensitive. Delete the inventory from `output_path` after you download
 it.
+
+> [!WARNING]
+> The default output location, `dbfs:/FileStore/azgov-migration/`, is in the DBFS root. All users of the legacy
+> workspace can read the DBFS root, and the export there includes the source of the notebooks in all home folders.
+> Set `assessment_root` (bundle job) or `output_path` (notebooks) to a location that only the migration team can read.
+> If you use the default location, delete the export, the inventory, and the report from it immediately after you
+> download them.
