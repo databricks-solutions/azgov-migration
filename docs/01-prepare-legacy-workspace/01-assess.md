@@ -243,6 +243,9 @@ report in both cases.
 | After the stage 1 fixes in the legacy workspace ([runbook](../runbook.md#stage-1-prepare-the-legacy-workspace) step 1.6) | `python3 assess.py --export-dir export --inventory-dir inventory --fail-on blocker --stages 1` | No stage 1 blockers remain, such as old Databricks Runtime versions, DBFS init scripts, or tables in the DBFS root. |
 | Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `python3 assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace can't start or legacy access modes. |
 
+A readiness check for stage 3 needs `--new-node-types`. Without it, the check stops with an error, because the
+patterns in `rules.toml` can accept a node type that the new workspace cannot start.
+
 For an exception that you accept, such as a cluster that you'll fix by hand after the apply, add `--allow <rule ID>`.
 The readiness check doesn't check permissions of the identity for the migration, because the export doesn't contain
 them.

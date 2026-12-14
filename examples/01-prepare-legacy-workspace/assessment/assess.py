@@ -639,6 +639,10 @@ def run(args) -> dict:
         for rtype, n in sorted(Counter(r.type for r in resources).items()):
             stats[rtype] = n
         stats["code files scanned"] = n_code_files
+        if rules.new_node_types is None:
+            limitations.append("Node types were checked against the patterns in rules.toml, not against the new "
+                               "workspace. A node type can match a pattern and not start in the new workspace. For "
+                               "the readiness check, use --new-node-types.")
     else:
         limitations.append("No exporter output: clusters, jobs, policies, permissions, and code weren't assessed.")
 
@@ -701,6 +705,20 @@ def main(argv=None):
     for p in (args.export_dir, args.inventory_dir):
         if p and not p.is_dir():
             parser.error(f"{p} isn't a directory")
+    stages = None
+    if args.fail_on:
+        try:
+            stages = {int(x) for x in args.stages.split(",") if x.strip()}
+        except ValueError:
+            parser.error(f"--stages must be comma-separated numbers, not {args.stages!r}")
+        rules = Rules(args.rules, None)
+        unknown = sorted(set(args.allow) - set(rules.by_id))
+        if unknown:
+            parser.error(f"unknown rule IDs in --allow: {', '.join(unknown)}")
+        node_stages = {rules.by_id[rule_id]["stage"] for rule_id in ("NODE-001", "NODE-002")}
+        if args.export_dir and not args.new_node_types and stages & node_stages:
+            parser.error("--fail-on for stage 3 needs --new-node-types. Without the node types of the new "
+                         "workspace, a node type can match a pattern in rules.toml and not start in the new workspace.")
 
     outputs = run(args)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -711,14 +729,6 @@ def main(argv=None):
     print("Findings: " + ", ".join(f"{k} {v}" for k, v in summary["findings_by_severity"].items()))
     print(f"Estimated effort: {summary['effort_hours_total']} hours ({summary['effort_size']})")
     if args.fail_on:
-        rules = Rules(args.rules, None)
-        unknown = sorted(set(args.allow) - set(rules.by_id))
-        if unknown:
-            parser.error(f"unknown rule IDs in --allow: {', '.join(unknown)}")
-        try:
-            stages = {int(x) for x in args.stages.split(",") if x.strip()}
-        except ValueError:
-            parser.error(f"--stages must be comma-separated numbers, not {args.stages!r}")
         failing = gate_failures(rules, summary["findings_by_rule"], args.fail_on, set(args.allow), stages)
         if failing:
             print(f"Readiness check failed: findings at severity {args.fail_on} or higher in stages "
