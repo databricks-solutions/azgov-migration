@@ -159,7 +159,7 @@ recommendation = "Rebuild the library as a wheel. Databricks Runtime 14.0 and ab
 
 [[rules]]
 id = "JOB-001"
-title = "Job task uses an all-purpose cluster"
+title = "Job task uses an exported all-purpose cluster"
 severity = "review"
 stage = 3
 source = "export"
@@ -199,6 +199,17 @@ effort_hours = 2.0
 effort_cap_hours = 24
 doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
 recommendation = "Spark submit tasks have limits with Unity Catalog. Consider a JAR or Python wheel task instead."
+
+[[rules]]
+id = "JOB-005"
+title = "Job task uses a legacy cluster ID"
+severity = "blocker"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 16
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Change the task to a job cluster. The cluster ID does not exist in the new workspace, so the apply fails for the job."
 
 [[rules]]
 id = "DLT-001"

@@ -405,3 +405,28 @@ def test_report_says_when_node_types_come_from_patterns(tmp_path):
                         "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6")))
     assert "checked against the patterns in rules.toml" not in (out / "report.md").read_text()
 
+
+def test_job_task_with_a_legacy_cluster_id(tmp_path, capsys):
+    # Without the compute service, the export keeps the legacy cluster ID as text. The apply then fails for the job.
+    export = tmp_path / "modified"
+    export.mkdir()
+    (export / "jobs.tf").write_text('''resource "databricks_job" "etl" {
+  name = "etl"
+  task {
+    task_key            = "literal"
+    existing_cluster_id = "0123-456789-abcdefgh"
+  }
+  task {
+    task_key            = "reference"
+    existing_cluster_id = databricks_cluster.shared.id
+  }
+}
+''')
+    _, rows = run_assess(tmp_path, "--export-dir", str(export))
+    detail = {r["rule_id"]: r["detail"] for r in rows if r["rule_id"] in ("JOB-001", "JOB-005")}
+    assert "literal uses 0123-456789-abcdefgh" in detail["JOB-005"]
+    assert "reference uses ${databricks_cluster.shared.id}" in detail["JOB-001"]
+    args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker",
+            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
+    assert assess.main(args) == assess.GATE_FAILED
+    assert "JOB-005 (blocker)" in capsys.readouterr().out
