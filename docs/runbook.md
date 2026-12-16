@@ -4,11 +4,6 @@ This runbook lists the steps to migrate one legacy workspace, from planning to d
 guide for each step. The guides have the commands. This page shows the order, the checks between steps, and what
 each step produces.
 
-> [!NOTE]
-> Guides for stages 2, 4, and 5 aren't written yet. Steps without a guide are marked *Guide to be added*. The
-> assessment job hasn't been tested in the legacy environment yet. See
-> [Assess the legacy workspace](01-prepare-legacy-workspace/01-assess.md#run-the-assessment-as-a-job).
-
 ## Overview
 
 ```mermaid
