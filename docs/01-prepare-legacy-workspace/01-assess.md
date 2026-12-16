@@ -48,11 +48,12 @@ deploys a job with these tasks:
 The job runs as the identity that deploys it, so deploy it as the identity for the migration. The exporter exports
 the workspace as this identity.
 
-> [!NOTE]
-> The job hasn't been tested in the legacy environment yet. Bundles, workspace files, and jobs aren't on the list of
-> features that Azure Government doesn't support, but check these points in a non-production legacy workspace first:
-> the bundle deploys with a profile and no host, the `table_acl` job cluster can run the `grants` task and write its
-> output, and the clusters can reach GitHub and PyPI (or use `exporter_source` and `hcl2_package`).
+Before you deploy the job, make sure that:
+
+- The Databricks CLI can deploy a bundle to the legacy workspace with the `legacy` profile.
+- If you collect grants, the identity for the migration can create a job cluster with table access control. The
+  `grants` task runs on this cluster, and it writes its output to `assessment_root`.
+- The job clusters can reach GitHub and PyPI. If they cannot, set the `exporter_source` and `hcl2_package` variables.
 
 1. Deploy the bundle. The bundle doesn't set a workspace host, so the profile selects the workspace:
 
