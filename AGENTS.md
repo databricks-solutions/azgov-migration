@@ -28,7 +28,8 @@ These terms are not proper nouns. Do not capitalize them in a sentence. Do not u
 | `docs/03-migrate-workspace-assets/` | Stage 3: set up, export, modify, and apply. Read the pages in their number order. |
 | `examples/<NN>-<stage>/` | Example code for the stage with the same number, for example `install-exporter.sh`. |
 | `src/azgov_migration/` | The assessment: `assess.py` and the rules in `rules.toml`. The inventory notebook is in `src/notebooks/`. |
-| `databricks.yml`, `resources/` | The bundle. Its target `legacy` runs the assessment as a job in a legacy workspace. |
+| `skills/` | Skills for AI agents, for example `check-export`, which runs the readiness check of the assessment. |
+| `databricks.yml`, `resources/` | The bundle. Target `legacy`: the assessment job. Target `new`: tables, a dashboard, and the skills. |
 
 ## Migration approach
 
@@ -68,6 +69,9 @@ The guides depend on this tested behavior:
 - **Bundle jobs.** The exporter exports jobs that a bundle deployed. These jobs have a `deployment` block with
   `kind = "BUNDLE"`. Deploy their bundle to the new workspace instead.
 - **Tables.** The exporter does not export Hive metastore tables. The assessment inventory notebook collects them.
+- **Assessment.** `assess.py` does not connect to a workspace. It reads the export, the inventory, and saved lists of
+  the new workspace (`databricks clusters spark-versions` and `list-node-types`). The readiness check before the apply
+  needs both lists.
 - **Node types.** Map node types in the modify step. The `-nodeTypeMappingFile` option works only from one cloud to
   a different cloud. To find the node types that the new workspace can start, examine `node_info.status` in the
   output of `databricks clusters list-node-types`.

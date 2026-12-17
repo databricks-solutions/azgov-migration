@@ -92,6 +92,10 @@ Guides are organized by migration stage. Guides for the other stages will be add
 3. [Modify the exported Terraform](docs/03-migrate-workspace-assets/03-modify.md): Prepare the exported code for the
    new environment.
 
+**Skills**
+
+- [`skills/`](skills/): Skills that AI agents, such as Genie Code, can use in a migration, for example `check-export`.
+
 **Examples**
 
 - [`src/azgov_migration/`](src/azgov_migration/): The assessment of a legacy workspace: `assess.py` and the rules.

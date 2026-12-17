@@ -35,6 +35,8 @@ The repository is public. Everything that you commit is published.
 | `src/azgov_migration/` | The Python package of the tools, such as the assessment. |
 | `src/notebooks/` | The notebooks that the bundle runs as jobs. |
 | `databricks.yml`, `resources/` | The bundle. One target for each place that it deploys to, for example `legacy`. |
+| `skills/<name>/` | A skill for AI agents, in the Agent Skills format. A skill can run the tools in `src/`. |
+| `dashboards/` | The dashboards that the bundle deploys. |
 | `tests/` | The tests of the code in `src/`. |
 | `AGENTS.md` | Instructions for AI agents that use the repository. Keep it short: Genie Code reads it into each chat. |
 | `CLAUDE.md` | Imports `AGENTS.md` and this file for Claude Code. |
@@ -86,6 +88,8 @@ Recommend a version only after a test from a legacy workspace to a new workspace
 - Bash scripts start with `#!/usr/bin/env bash` and `set -euo pipefail`, read options with `getopts`, show the usage
   with `-h`, and run on macOS and Linux. Use commands that work with both the BSD and the GNU versions of tools.
 - Download only from official release sources, and verify the checksum of each download.
+- The Python code in `src/` uses only the Python standard library, and it runs on Python 3.11 or later.
+- When you change a rule in `rules.toml`, increase its `version`, because the report shows it.
 - Do not put credentials in scripts. Get authentication from Databricks configuration profiles.
 - Pin versions. Keep the default values in scripts the same as the values in the docs.
 
@@ -93,6 +97,7 @@ Recommend a version only after a test from a legacy workspace to a new workspace
 
 - Before you merge a change to a command or a procedure, run it as the docs show it, against a legacy workspace and a
   new workspace. Use test workspaces, not production workspaces.
+- Run the tests with Python 3.11 or later: `uv run --with pytest pytest`.
 - In the pull request, say what you tested and what you did not test.
 - Keep test harnesses, test output, and exports out of the repository.
 
