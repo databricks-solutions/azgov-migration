@@ -1,0 +1,890 @@
+{
+  "datasets": [
+    {
+      "name": "ds_rules",
+      "displayName": "Result of each rule",
+      "queryLines": [
+        "SELECT workspace, rule_id, title, severity, stage, findings, ",
+        "       CASE WHEN NOT assessed THEN 'not assessed' WHEN findings = 0 THEN 'no action' ELSE severity END AS result ",
+        "FROM assessment_rules ",
+        "ORDER BY workspace, CASE WHEN findings > 0 THEN 0 ELSE 1 END, CASE severity WHEN 'blocker' THEN 0 WHEN 'required' THEN 1 WHEN 'review' THEN 2 ELSE 3 END, rule_id"
+      ]
+    },
+    {
+      "name": "ds_findings",
+      "displayName": "Findings",
+      "queryLines": [
+        "SELECT workspace, rule_id, severity, title, object_type, object_name, address, block_path, file, line, detail, ",
+        "       recommendation ",
+        "FROM assessment_findings ",
+        "ORDER BY workspace, CASE severity WHEN 'blocker' THEN 0 WHEN 'required' THEN 1 WHEN 'review' THEN 2 ELSE 3 END, rule_id, file, line"
+      ]
+    },
+    {
+      "name": "ds_blockers",
+      "displayName": "Blocker findings",
+      "queryLines": [
+        "SELECT workspace, rule_id, title, object_name, address, block_path, file, line, detail, recommendation ",
+        "FROM assessment_findings ",
+        "WHERE severity = 'blocker' ",
+        "ORDER BY workspace, rule_id, file, line"
+      ]
+    },
+    {
+      "name": "ds_clusters",
+      "displayName": "Cluster specifications",
+      "queryLines": [
+        "SELECT workspace, address, block_path, spark_version, node_type_id, driver_node_type_id, data_security_mode, ",
+        "       file, line ",
+        "FROM assessment_cluster_specs ",
+        "ORDER BY workspace, file, line"
+      ]
+    },
+    {
+      "name": "ds_resources",
+      "displayName": "Resources",
+      "queryLines": [
+        "SELECT workspace, resource_type, address ",
+        "FROM assessment_resources"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "status",
+      "displayName": "Status",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Assessment of the legacy workspaces\n",
+                "\n",
+                "Findings of assess.py for each workspace. A blocker stops the readiness check before the apply."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 8,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter-workspace",
+            "queries": [
+              {
+                "name": "ds_rules_workspace",
+                "query": {
+                  "datasetName": "ds_rules",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_findings_workspace",
+                "query": {
+                  "datasetName": "ds_findings",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_blockers_workspace",
+                "query": {
+                  "datasetName": "ds_blockers",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_clusters_workspace",
+                "query": {
+                  "datasetName": "ds_clusters",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "ds_resources_workspace",
+                "query": {
+                  "datasetName": "ds_resources",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace",
+                    "queryName": "ds_rules_workspace"
+                  },
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace",
+                    "queryName": "ds_findings_workspace"
+                  },
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace",
+                    "queryName": "ds_blockers_workspace"
+                  },
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace",
+                    "queryName": "ds_clusters_workspace"
+                  },
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace",
+                    "queryName": "ds_resources_workspace"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Workspace"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 0,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-workspaces",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_rules",
+                  "fields": [
+                    {
+                      "name": "countdistinct(workspace)",
+                      "expression": "COUNT(DISTINCT `workspace`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(workspace)",
+                  "displayName": "Workspaces"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Workspaces"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-resources",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_resources",
+                  "fields": [
+                    {
+                      "name": "count(*)",
+                      "expression": "COUNT(`*`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "count(*)",
+                  "displayName": "Resources"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Resources"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-blockers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_blockers",
+                  "fields": [
+                    {
+                      "name": "count(*)",
+                      "expression": "COUNT(`*`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "count(*)",
+                  "displayName": "Blocker findings"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Blocker findings"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-findings",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_findings",
+                  "fields": [
+                    {
+                      "name": "count(*)",
+                      "expression": "COUNT(`*`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "count(*)",
+                  "displayName": "All findings"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "All findings"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "blockers-table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_blockers",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    },
+                    {
+                      "name": "rule_id",
+                      "expression": "`rule_id`"
+                    },
+                    {
+                      "name": "title",
+                      "expression": "`title`"
+                    },
+                    {
+                      "name": "object_name",
+                      "expression": "`object_name`"
+                    },
+                    {
+                      "name": "detail",
+                      "expression": "`detail`"
+                    },
+                    {
+                      "name": "file",
+                      "expression": "`file`"
+                    },
+                    {
+                      "name": "line",
+                      "expression": "`line`"
+                    },
+                    {
+                      "name": "recommendation",
+                      "expression": "`recommendation`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace"
+                  },
+                  {
+                    "fieldName": "rule_id",
+                    "displayName": "Rule"
+                  },
+                  {
+                    "fieldName": "title",
+                    "displayName": "Title"
+                  },
+                  {
+                    "fieldName": "object_name",
+                    "displayName": "Object"
+                  },
+                  {
+                    "fieldName": "detail",
+                    "displayName": "Detail"
+                  },
+                  {
+                    "fieldName": "file",
+                    "displayName": "File"
+                  },
+                  {
+                    "fieldName": "line",
+                    "displayName": "Line"
+                  },
+                  {
+                    "fieldName": "recommendation",
+                    "displayName": "Recommendation"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Blocker findings: change these before the apply"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "rules-table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_rules",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    },
+                    {
+                      "name": "rule_id",
+                      "expression": "`rule_id`"
+                    },
+                    {
+                      "name": "title",
+                      "expression": "`title`"
+                    },
+                    {
+                      "name": "result",
+                      "expression": "`result`"
+                    },
+                    {
+                      "name": "findings",
+                      "expression": "`findings`"
+                    },
+                    {
+                      "name": "stage",
+                      "expression": "`stage`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace"
+                  },
+                  {
+                    "fieldName": "rule_id",
+                    "displayName": "Rule"
+                  },
+                  {
+                    "fieldName": "title",
+                    "displayName": "Title"
+                  },
+                  {
+                    "fieldName": "result",
+                    "displayName": "Result",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "blocker"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FF7E5C"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "required"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FFD84A"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "review"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#9DC6F0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "no action"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#99DDB4"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "not assessed"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E0E0E0"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "findings",
+                    "displayName": "Findings"
+                  },
+                  {
+                    "fieldName": "stage",
+                    "displayName": "Stage"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Result of each rule"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "findings-table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_findings",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    },
+                    {
+                      "name": "rule_id",
+                      "expression": "`rule_id`"
+                    },
+                    {
+                      "name": "severity",
+                      "expression": "`severity`"
+                    },
+                    {
+                      "name": "title",
+                      "expression": "`title`"
+                    },
+                    {
+                      "name": "object_name",
+                      "expression": "`object_name`"
+                    },
+                    {
+                      "name": "detail",
+                      "expression": "`detail`"
+                    },
+                    {
+                      "name": "file",
+                      "expression": "`file`"
+                    },
+                    {
+                      "name": "line",
+                      "expression": "`line`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace"
+                  },
+                  {
+                    "fieldName": "rule_id",
+                    "displayName": "Rule"
+                  },
+                  {
+                    "fieldName": "severity",
+                    "displayName": "Severity",
+                    "style": {
+                      "type": "basic",
+                      "rules": [
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "blocker"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FF7E5C"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "required"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#FFD84A"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "review"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#9DC6F0"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "no action"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#99DDB4"
+                          }
+                        },
+                        {
+                          "condition": {
+                            "operand": {
+                              "type": "data-value",
+                              "value": "not assessed"
+                            },
+                            "operator": "="
+                          },
+                          "backgroundColor": {
+                            "hex": "#E0E0E0"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "fieldName": "title",
+                    "displayName": "Title"
+                  },
+                  {
+                    "fieldName": "object_name",
+                    "displayName": "Object"
+                  },
+                  {
+                    "fieldName": "detail",
+                    "displayName": "Detail"
+                  },
+                  {
+                    "fieldName": "file",
+                    "displayName": "File"
+                  },
+                  {
+                    "fieldName": "line",
+                    "displayName": "Line"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "All findings"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 18,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "clusters-table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_clusters",
+                  "fields": [
+                    {
+                      "name": "workspace",
+                      "expression": "`workspace`"
+                    },
+                    {
+                      "name": "address",
+                      "expression": "`address`"
+                    },
+                    {
+                      "name": "block_path",
+                      "expression": "`block_path`"
+                    },
+                    {
+                      "name": "spark_version",
+                      "expression": "`spark_version`"
+                    },
+                    {
+                      "name": "node_type_id",
+                      "expression": "`node_type_id`"
+                    },
+                    {
+                      "name": "data_security_mode",
+                      "expression": "`data_security_mode`"
+                    },
+                    {
+                      "name": "file",
+                      "expression": "`file`"
+                    },
+                    {
+                      "name": "line",
+                      "expression": "`line`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "workspace",
+                    "displayName": "Workspace"
+                  },
+                  {
+                    "fieldName": "address",
+                    "displayName": "Resource"
+                  },
+                  {
+                    "fieldName": "block_path",
+                    "displayName": "Block"
+                  },
+                  {
+                    "fieldName": "spark_version",
+                    "displayName": "DBR"
+                  },
+                  {
+                    "fieldName": "node_type_id",
+                    "displayName": "Node type"
+                  },
+                  {
+                    "fieldName": "data_security_mode",
+                    "displayName": "Access mode"
+                  },
+                  {
+                    "fieldName": "file",
+                    "displayName": "File"
+                  },
+                  {
+                    "fieldName": "line",
+                    "displayName": "Line"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Inventory: cluster specifications"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 25,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#FCFCFC",
+        "dark": "#1F272D"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "fontColor": {
+        "light": "#11171C",
+        "dark": "#E8ECF0"
+      },
+      "selectionColor": {
+        "light": "#2272B4",
+        "dark": "#8ACAFF"
+      },
+      "visualizationColors": [
+        "#0072B2",
+        "#E69F00",
+        "#009E73",
+        "#CC79A7",
+        "#D55E00",
+        "#56B4E9"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}
