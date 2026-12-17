@@ -1,0 +1,23 @@
+[project]
+name = "azgov-migration"
+version = "0.1.0"
+description = "Tools for the migration from the legacy Azure Government environment to the new environment"
+requires-python = ">=3.11"
+# No dependencies: the tools use only the Python standard library.
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.scripts]
+azgov-assess = "azgov_migration.assess:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/azgov_migration"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

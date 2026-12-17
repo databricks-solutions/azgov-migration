@@ -11,6 +11,7 @@ ROOT = HERE.parent  # the root of the repository
 PKG = ROOT / "src" / "azgov_migration"
 FIXTURES = HERE / "fixtures"
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "src"))
 
 import fakes  # noqa: E402
 
@@ -23,7 +24,7 @@ def load_module(name, path):
     return module
 
 
-assess = load_module("assess", PKG / "assess.py")
+from azgov_migration import assess  # noqa: E402
 inventory = load_module("inventory_notebook", ROOT / "src" / "notebooks" / "inventory_notebook.py")
 
 

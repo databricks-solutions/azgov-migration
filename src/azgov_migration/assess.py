@@ -22,14 +22,21 @@ import io
 import json
 import re
 import sys
+
+if sys.version_info < (3, 11):
+    sys.exit("assess.py needs Python 3.11 or later.")
+
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+import tomllib
+
 try:
-    import tomllib
-except ImportError:  # Python 3.10, such as Databricks Runtime 13.3 LTS and 14.3 LTS
-    import tomli as tomllib
+    from . import hcl
+except ImportError:  # run as a script, for example python3 src/azgov_migration/assess.py
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import hcl
 
 TOOL_VERSION = "0.1.0"
 SEVERITY_ORDER = {"blocker": 0, "required": 1, "review": 2, "info": 3}
@@ -95,37 +102,11 @@ def parse_dbr(spark_version: str) -> tuple[int, int] | None:
 # ----------------------------------------------------------------------------------------------------------------------
 # Exporter output
 # ----------------------------------------------------------------------------------------------------------------------
-def unquote(value):
-    """python-hcl2 keeps the quotes of string literals. Remove them, and keep expressions such as ${...} as they are."""
-    if isinstance(value, str) and len(value) >= 2 and value[0] == '"' and value[-1] == '"':
-        try:
-            return json.loads(value)
-        except json.JSONDecodeError:
-            return value[1:-1]
-    return value
-
-
-def normalize(value):
-    if isinstance(value, dict):
-        return {unquote(k): normalize(v) for k, v in value.items() if k != "__is_block__"}
-    if isinstance(value, list):
-        return [normalize(v) for v in value]
-    return unquote(value)
-
-
-def first(block, key, default=None):
-    """Return the first block or the value of an attribute. Blocks are lists in the python-hcl2 output."""
-    value = block.get(key, default) if isinstance(block, dict) else default
-    if isinstance(value, list) and value and isinstance(value[0], dict):
-        return value[0]
-    return value
-
-
 @dataclass
 class Resource:
     type: str
     name: str
-    body: dict
+    block: hcl.Block
     file: str
     line: int
 
@@ -137,138 +118,141 @@ class Resource:
     def location(self) -> str:
         return f"{self.file}:{self.line}"
 
+    def at(self, line: int | None) -> str:
+        """The location of a line in this resource, for example jobs.tf:42."""
+        return f"{self.file}:{line or self.line}"
+
+    def get(self, key: str, default=None):
+        """The value of an attribute of the resource, or the default if the attribute is not there."""
+        return self.block.value(key) if key in self.block.attrs else default
+
     @property
     def display_name(self) -> str:
         for key in ("cluster_name", "name", "display_name", "path", "url", "application_id", "mount_name"):
-            value = self.body.get(key)
+            value = self.get(key)
             if isinstance(value, str) and not value.startswith("${"):
                 return value
         return self.name
 
 
 def load_export(export_dir: Path) -> list[Resource]:
-    import hcl2  # imported here so the inventory-only mode doesn't need python-hcl2
-
     resources = []
     for tf in sorted(export_dir.glob("*.tf")):
-        text = tf.read_text()
-        parsed = hcl2.loads(text)
-        for block in parsed.get("resource", []):
-            for rtype, named in normalize(block).items():
-                for rname, body in named.items():
-                    m = re.search(rf'^resource\s+"{re.escape(rtype)}"\s+"{re.escape(rname)}"', text, re.M)
-                    line = text.count("\n", 0, m.start()) + 1 if m else 0
-                    resources.append(Resource(rtype, rname, body, tf.name, line))
+        for b in hcl.parse_tf(tf, tf.name).children:
+            if b.kind == "resource" and len(b.labels) == 2:
+                resources.append(Resource(b.labels[0], b.labels[1], b, tf.name, b.line))
     return resources
 
 
-def walk(value, path=""):
-    """Yield (path, dict) for every dict in a normalized resource body."""
-    if isinstance(value, dict):
-        yield path, value
-        for k, v in value.items():
-            yield from walk(v, f"{path}.{k}" if path else k)
-    elif isinstance(value, list):
-        for i, v in enumerate(value):
-            yield from walk(v, f"{path}[{i}]")
-
-
-def check_cluster_spec(rules: Rules, r: Resource, path: str, spec: dict, out: list[Finding]):
+def check_cluster_spec(rules: Rules, r: Resource, spec: hcl.Block, out: list[Finding]):
+    path = spec.index_path()
     where = f"{r.address}{'.' + path if path else ''}"
     for key in ("node_type_id", "driver_node_type_id"):
-        node_type = spec.get(key)
+        node_type = spec.value(key)
         if isinstance(node_type, str) and not node_type.startswith("${") and not rules.node_type_supported(node_type):
-            out.append(Finding("NODE-001", r.type, r.display_name, r.location, f"{where}.{key} = {node_type}"))
-    spark_version = spec.get("spark_version")
+            out.append(Finding("NODE-001", r.type, r.display_name, r.at(spec.line_of(key)),
+                               f"{where}.{key} = {node_type}"))
+    spark_version = spec.value("spark_version")
     if isinstance(spark_version, str):
+        at = r.at(spec.line_of("spark_version"))
         dbr = parse_dbr(spark_version)
         if dbr is None:
-            out.append(Finding("DBR-002", r.type, r.display_name, r.location, f"{where}.spark_version = {spark_version}"))
+            out.append(Finding("DBR-002", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
         elif dbr < rules.min_dbr:
-            out.append(Finding("DBR-001", r.type, r.display_name, r.location, f"{where}.spark_version = {spark_version}"))
-        mode = spec.get("data_security_mode")
+            out.append(Finding("DBR-001", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
+        mode = spec.value("data_security_mode")
         if mode is None or mode in LEGACY_ACCESS_MODES:
-            out.append(Finding("ACCESS-001", r.type, r.display_name, r.location,
+            out.append(Finding("ACCESS-001", r.type, r.display_name, r.at(spec.line_of("data_security_mode")),
                                f"{where}.data_security_mode = {mode or 'not set'}"))
-    conf = spec.get("spark_conf") or {}
-    if isinstance(conf, dict):
-        for key in sorted(conf):
-            if key in LEGACY_SPARK_CONF:
-                out.append(Finding("ACCESS-002", r.type, r.display_name, r.location, f"{where}.spark_conf: {key}"))
-            elif DIRECT_STORAGE_CONF.match(key):
-                out.append(Finding("ACCESS-003", r.type, r.display_name, r.location, f"{where}.spark_conf: {key}"))
-    for i, script in enumerate(spec.get("init_scripts") or []):
-        if isinstance(script, dict) and script.get("dbfs"):
-            dest = (first(script, "dbfs") or {}).get("destination", "")
-            out.append(Finding("INIT-001", r.type, r.display_name, r.location, f"{where}.init_scripts[{i}]: {dest}"))
+    conf, conf_lines = spec.map("spark_conf"), spec.map_lines("spark_conf")
+    for key in sorted(conf):
+        at = r.at(conf_lines.get(key) or spec.line_of("spark_conf"))
+        if key in LEGACY_SPARK_CONF:
+            out.append(Finding("ACCESS-002", r.type, r.display_name, at, f"{where}.spark_conf: {key}"))
+        elif DIRECT_STORAGE_CONF.match(key):
+            out.append(Finding("ACCESS-003", r.type, r.display_name, at, f"{where}.spark_conf: {key}"))
+    for i, script in enumerate(spec.blocks("init_scripts")):
+        dbfs = script.block("dbfs")
+        if dbfs is not None:
+            dest = dbfs.value("destination") or ""
+            out.append(Finding("INIT-001", r.type, r.display_name, r.at(dbfs.line_of("destination")),
+                               f"{where}.init_scripts[{i}]: {dest}"))
 
 
 def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) -> list[Finding]:
     out: list[Finding] = []
     for r in resources:
-        b = r.body
+        b = r.block
         if r.type == "databricks_cluster_policy":
-            definition = str(b.get("definition", ""))
+            definition = str(r.get("definition", ""))
+            at = r.at(b.line_of("definition"))
             for nt in sorted(set(NODE_TYPE_TEXT.findall(definition))):
                 if not rules.node_type_supported(nt):
-                    out.append(Finding("NODE-002", r.type, r.display_name, r.location, nt))
+                    out.append(Finding("NODE-002", r.type, r.display_name, at, nt))
             for sv in sorted(set(DBR_TEXT.findall(definition))):
                 if (parse_dbr(sv) or (0, 0)) < rules.min_dbr:
-                    out.append(Finding("DBR-001", r.type, r.display_name, r.location, f"policy allows {sv}"))
+                    out.append(Finding("DBR-001", r.type, r.display_name, at, f"policy allows {sv}"))
             for mode in sorted(set(re.findall(r"LEGACY_[A-Z_]+", definition))):
-                out.append(Finding("ACCESS-001", r.type, r.display_name, r.location, f"policy sets {mode}"))
+                out.append(Finding("ACCESS-001", r.type, r.display_name, at, f"policy sets {mode}"))
             for key in LEGACY_SPARK_CONF:
                 if key in definition:
-                    out.append(Finding("ACCESS-002", r.type, r.display_name, r.location, f"policy sets {key}"))
+                    out.append(Finding("ACCESS-002", r.type, r.display_name, at, f"policy sets {key}"))
             continue
 
-        for path, d in walk(b):
-            if "node_type_id" in d or "spark_version" in d or "driver_node_type_id" in d:
-                check_cluster_spec(rules, r, path, d, out)
+        for d in b.walk():
+            path = d.index_path()
+            if "node_type_id" in d.attrs or "spark_version" in d.attrs or "driver_node_type_id" in d.attrs:
+                check_cluster_spec(rules, r, d, out)
             for lib_key in ("jar", "whl", "egg"):
-                value = d.get(lib_key)
+                value = d.value(lib_key)
                 if isinstance(value, str):
+                    at = r.at(d.line_of(lib_key))
                     if lib_key == "egg":
-                        out.append(Finding("LIB-002", r.type, r.display_name, r.location, f"{path}: {value}"))
+                        out.append(Finding("LIB-002", r.type, r.display_name, at, f"{path}: {value}"))
                     if value.startswith("dbfs:/") or "databricks_dbfs_file." in value:
-                        out.append(Finding("LIB-001", r.type, r.display_name, r.location, f"{path}.{lib_key}: {value}"))
-            value = d.get("python_file")
+                        out.append(Finding("LIB-001", r.type, r.display_name, at, f"{path}.{lib_key}: {value}"))
+            value = d.value("python_file")
             if isinstance(value, str) and value.startswith("dbfs:/"):
-                out.append(Finding("LIB-001", r.type, r.display_name, r.location, f"{path}.python_file: {value}"))
+                out.append(Finding("LIB-001", r.type, r.display_name, r.at(d.line_of("python_file")),
+                                   f"{path}.python_file: {value}"))
 
         if r.type == "databricks_cluster":
             out.append(Finding("CLU-001", r.type, r.display_name, r.location, r.address))
         elif r.type == "databricks_job":
-            for path, d in walk(b):
-                if "existing_cluster_id" in d:
+            for d in b.walk():
+                path = d.index_path()
+                if "existing_cluster_id" in d.attrs:
                     # A reference, such as ${databricks_cluster.x.id}, is a cluster in the export. Any other value
                     # is the ID of a legacy cluster, which does not exist in the new workspace.
-                    cluster_id = d["existing_cluster_id"]
+                    cluster_id = d.value("existing_cluster_id")
                     rule_id = "JOB-001" if isinstance(cluster_id, str) and cluster_id.startswith("${") else "JOB-005"
-                    out.append(Finding(rule_id, r.type, r.display_name, r.location,
-                                       f"{path}: {d.get('task_key', '')} uses {cluster_id}"))
-                if "spark_submit_task" in d:
-                    out.append(Finding("JOB-004", r.type, r.display_name, r.location, f"{path}: {d.get('task_key', '')}"))
+                    out.append(Finding(rule_id, r.type, r.display_name, r.at(d.line_of("existing_cluster_id")),
+                                       f"{path}: {d.value('task_key') or ''} uses {cluster_id}"))
+                if d.has("spark_submit_task"):
+                    out.append(Finding("JOB-004", r.type, r.display_name, r.at(d.line_of("spark_submit_task")),
+                                       f"{path}: {d.value('task_key') or ''}"))
             for trigger in ("schedule", "trigger", "continuous"):
-                block = first(b, trigger)
-                if isinstance(block, dict) and block.get("pause_status") != "PAUSED":
-                    out.append(Finding("JOB-002", r.type, r.display_name, r.location, trigger))
-            run_as = first(b, "run_as")
-            if isinstance(run_as, dict) and run_as.get("service_principal_name"):
-                out.append(Finding("JOB-003", r.type, r.display_name, r.location,
-                                   f"run_as {run_as['service_principal_name']}"))
+                block = b.block(trigger)
+                if block is not None and block.value("pause_status") != "PAUSED":
+                    out.append(Finding("JOB-002", r.type, r.display_name, r.at(block.line), trigger))
+            run_as = b.block("run_as")
+            if run_as is not None and run_as.value("service_principal_name"):
+                out.append(Finding("JOB-003", r.type, r.display_name, r.at(run_as.line_of("service_principal_name")),
+                                   f"run_as {run_as.value('service_principal_name')}"))
         elif r.type == "databricks_pipeline":
-            if not b.get("catalog"):
-                detail = ", ".join(f"{k} = {b[k]}" for k in ("target", "storage") if b.get(k)) or "no catalog"
-                out.append(Finding("DLT-001", r.type, r.display_name, r.location, detail))
+            if not r.get("catalog"):
+                present = [k for k in ("target", "storage") if r.get(k)]
+                detail = ", ".join(f"{k} = {r.get(k)}" for k in present) or "no catalog"
+                out.append(Finding("DLT-001", r.type, r.display_name, r.at(b.line_of(present[0]) if present else None),
+                                   detail))
         elif r.type == "databricks_repo":
-            out.append(Finding("GIT-001", r.type, r.display_name, r.location, str(b.get("url", ""))))
+            out.append(Finding("GIT-001", r.type, r.display_name, r.location, str(r.get("url", ""))))
         elif r.type == "databricks_group":
-            if str(b.get("display_name", "")).lower() not in BUILTIN_GROUPS:
+            if str(r.get("display_name", "")).lower() not in BUILTIN_GROUPS:
                 out.append(Finding("IAM-001", r.type, r.display_name, r.location, r.address))
         elif r.type == "databricks_service_principal":
-            out.append(Finding("IAM-002", r.type, str(b.get("display_name", r.name)), r.location,
-                               f"application_id = {b.get('application_id', '')}"))
+            out.append(Finding("IAM-002", r.type, str(r.get("display_name", r.name)), r.location,
+                               f"application_id = {r.get('application_id', '')}"))
         elif r.type == "databricks_secret_scope":
             out.append(Finding("SEC-001", r.type, r.display_name, r.location, r.address))
         elif r.type == "databricks_global_init_script":
@@ -276,7 +260,7 @@ def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) 
         elif r.type == "databricks_mount" and "MNT-001" not in suppress:
             out.append(Finding("MNT-001", r.type, r.display_name, r.location, r.address))
         elif r.type == "databricks_dbfs_file":
-            out.append(Finding("LIB-001", r.type, str(b.get("path", r.name)), r.location, r.address))
+            out.append(Finding("LIB-001", r.type, str(r.get("path", r.name)), r.location, r.address))
     return out
 
 

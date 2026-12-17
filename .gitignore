@@ -18,3 +18,9 @@ terraform.tfvars
 reports/
 assessment-report/
 __pycache__/
+.venv/
+dist/
+build/
+*.egg-info/
+# The package has no dependencies, and a lock file records the package index of the person who creates it.
+uv.lock
