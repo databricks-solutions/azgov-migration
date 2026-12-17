@@ -12,7 +12,7 @@ setup-check/
 terraform.tfvars
 .terraform/
 
-# Bundle state, runner work folders, reports, and Python caches
+# Bundle state, runner work folders (with exports and inventories), reports, and Python caches
 .databricks/
 .assessment-runs/
 reports/

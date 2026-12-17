@@ -5,12 +5,16 @@
 #
 #   databricks bundle run export -t legacy -p <profile> --var export_name=<name>
 #
-# The bundle sets EXPORT_NAME and EXPORTER_BINARY from its variables. If EXPORTER_BINARY is empty, the script uses the
-# exporter that install-exporter.sh installs.
+# The bundle sets EXPORT_NAME, EXPORTER_BINARY, and EXPORT_COMPUTE from its variables. If EXPORTER_BINARY is empty,
+# the script uses the exporter that install-exporter.sh installs.
+#
+# The export for the migration leaves out all-purpose clusters. For the assessment, add --var export_compute=true, so
+# that the report also covers all-purpose clusters. Do not apply that export.
 set -euo pipefail
 
 if [ "${1:-}" = "-h" ]; then
   echo "Usage: databricks bundle run export -t legacy -p <profile> --var export_name=<name> [--var exporter_binary=<path>]"
+  echo "       [--var export_compute=true]"
   exit 0
 fi
 
@@ -45,9 +49,14 @@ if [ -z "$bin" ] || [ ! -x "$bin" ]; then
   exit 2
 fi
 
+skip="-settings,-wsconf,-compute"
+if [ "${EXPORT_COMPUTE:-false}" = "true" ]; then
+  skip="-settings,-wsconf"
+fi
 dir="$root/export/$EXPORT_NAME"
 echo "Exporting the legacy workspace of profile $profile to $dir"
-"$bin" exporter -skip-interactive \
-  -listing=all,-settings,-wsconf,-compute -services=all,-settings,-wsconf,-compute -directory="$dir"
+# -excludeRegex leaves out the job and the files of this bundle, if the bundle is deployed in the workspace.
+"$bin" exporter -skip-interactive -listing="all,$skip" -services="all,$skip" -excludeRegex=azgov-migration \
+  -directory="$dir"
 databricks secrets list-scopes --output json > "$dir/legacy-secret-scopes.json"
 echo "Done. Next: run assess.py on $dir"

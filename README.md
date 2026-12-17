@@ -115,7 +115,7 @@ of your copy of this repository. Select each workspace with a profile.
 
 | Target | Workspace | Deploys |
 |---|---|---|
-| `legacy` | A legacy workspace | The assessment job. See [Assess the legacy workspace](docs/01-prepare-legacy-workspace/01-assess.md). |
+| `legacy` | A legacy workspace | The inventory job. See [Assess the legacy workspace](docs/01-prepare-legacy-workspace/01-assess.md). |
 | `new` | The new workspace | Tables and a dashboard of the assessment, on serverless compute. |
 
 To show the assessment of your exports in the new workspace:

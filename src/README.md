@@ -9,8 +9,8 @@ A deterministic assessment of a legacy workspace. See
 | `azgov_migration/assess.py` | Applies the rules to the exporter output and the inventory, and writes the report. Needs Python 3.11 or later, and only the standard library. |
 | `azgov_migration/hcl.py` | Reads the Terraform code that the exporter writes. |
 | `azgov_migration/rules.toml` | Rules, severities, effort weights, code patterns, and supported node types. |
-| `../databricks.yml`, `../resources/`, `notebooks/` | Bundle that runs the assessment as a job in a legacy workspace (target `legacy`). |
-| `azgov_migration/run_assessments.py` | Deploys and runs the bundle in each workspace in a CSV file, and downloads the reports. |
+| `../databricks.yml`, `../resources/`, `notebooks/` | The bundle. The target `legacy` runs the inventory notebook as a job in a legacy workspace. |
+| `azgov_migration/run_assessments.py` | For each workspace in a CSV file, runs the inventory job, exports the workspace on your computer, and runs `assess.py`. Then combines the reports. |
 | `azgov_migration/aggregate.py` | Combines the reports of many workspaces into one portfolio report. |
 | `azgov_migration/load.py` | Loads the JSON Lines files of `assess.py` into tables in the new workspace (target `new`). |
 | `../scripts/` | The scripts `export` and `lists`, which the bundle runs on your computer. |

@@ -1,169 +1,21 @@
-"""Tests for the bundle job notebooks, the fan-out runner, and the aggregation."""
+"""Tests for the runner of many workspaces and the aggregation."""
 
 import csv
-import hashlib
-import importlib.util
 import json
 import os
 import shutil
-import stat
 import sys
-import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent  # the root of the repository
-PKG = ROOT / "src" / "azgov_migration"
 NOTEBOOKS = ROOT / "src" / "notebooks"
 EXPORT = HERE / "fixtures" / "legacy_export"
 sys.path.insert(0, str(ROOT / "src"))
 
-
-def load_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-run_exporter = load_module("run_exporter", NOTEBOOKS / "run_exporter.py")
-run_assess = load_module("run_assess", NOTEBOOKS / "run_assess.py")
 from azgov_migration import aggregate, assess, run_assessments  # noqa: E402
-
-
-class LocalDbutils:
-    """dbutils with dbfs:/ mapped to a local folder and file: mapped to the local file system."""
-
-    def __init__(self, dbfs_root: Path, params: dict, notebook_path: str = "/Users/sp/nb"):
-        self.dbfs_root = dbfs_root
-        self.exit_value = None
-        defaults = {}
-        self.widgets = SimpleNamespace(text=lambda k, d: defaults.__setitem__(k, d),
-                                       get=lambda k: params.get(k, defaults[k]))
-        self.fs = SimpleNamespace(cp=self.cp, rm=self.rm, ls=self.ls)
-        ctx = SimpleNamespace(apiUrl=lambda: SimpleNamespace(get=lambda: "https://adb-1.2.databricks.azure.us"),
-                              apiToken=lambda: SimpleNamespace(get=lambda: "run-token"),
-                              notebookPath=lambda: SimpleNamespace(get=lambda: notebook_path))
-        self.notebook = SimpleNamespace(
-            exit=lambda v: setattr(self, "exit_value", v),
-            entry_point=SimpleNamespace(getDbutils=lambda: SimpleNamespace(
-                notebook=lambda: SimpleNamespace(getContext=lambda: ctx))))
-
-    def local(self, path: str) -> Path:
-        if path.startswith("dbfs:/"):
-            return self.dbfs_root / path[len("dbfs:/"):]
-        if path.startswith("file:"):
-            return Path(path[len("file:"):])
-        return Path(path)
-
-    def cp(self, src, dst, recurse=False):
-        s, d = self.local(src), self.local(dst)
-        if s.is_dir():
-            assert recurse, f"copying a folder needs recurse=True: {src}"
-            shutil.copytree(s, d, dirs_exist_ok=True)
-        else:
-            d.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(s, d)
-
-    def rm(self, path, recurse=False):
-        p = self.local(path)
-        if p.is_dir():
-            shutil.rmtree(p)
-        elif p.exists():
-            p.unlink()
-
-    def ls(self, path):
-        p = self.local(path)
-        if not p.exists():
-            raise FileNotFoundError(path)
-        return list(p.iterdir())
-
-
-FAKE_EXPORTER = """#!/usr/bin/env python3
-import json, os, sys
-args = sys.argv[1:]
-assert args[0] == "exporter", args
-directory = next(a.split("=", 1)[1] for a in args if a.startswith("-directory="))
-os.makedirs(directory, exist_ok=True)
-env = {k: v for k, v in os.environ.items() if k.startswith("DATABRICKS_")}
-open(os.path.join(directory, "compute.tf"), "w").write('resource "databricks_cluster" "c" {\\n  cluster_name = "c"\\n}\\n')
-open(os.path.join(directory, "args.json"), "w").write(json.dumps({"args": args, "env": env}))
-print("[INFO] Done. Please edit the files and roll out new environment.")
-"""
-
-
-def make_release(folder: Path, version: str, tamper: bool = False):
-    folder.mkdir(parents=True, exist_ok=True)
-    zip_name = f"terraform-provider-databricks_{version}_linux_amd64.zip"
-    with zipfile.ZipFile(folder / zip_name, "w") as z:
-        info = zipfile.ZipInfo(f"terraform-provider-databricks_v{version}")
-        info.external_attr = (stat.S_IFREG | 0o755) << 16
-        z.writestr(info, FAKE_EXPORTER)
-    digest = hashlib.sha256((folder / zip_name).read_bytes()).hexdigest()
-    if tamper:
-        digest = "0" * 64
-    (folder / f"terraform-provider-databricks_{version}_SHA256SUMS").write_text(
-        f"{'1' * 64}  terraform-provider-databricks_{version}_darwin_arm64.zip\n{digest}  {zip_name}\n")
-
-
-@pytest.mark.skipif(os.name == "nt", reason="the fake exporter is a script")
-def test_run_exporter(tmp_path, monkeypatch):
-    make_release(tmp_path / "dbfs" / "staged", "1.143.0")
-    monkeypatch.setenv("DATABRICKS_HOST", "https://wrong.example.com")  # must not leak into the exporter
-    monkeypatch.setenv("DATABRICKS_RUNTIME_VERSION", "15.4")
-    dbutils = LocalDbutils(tmp_path / "dbfs", {"output_path": "dbfs:/assessment/export",
-                                               "exporter_source": "dbfs:/staged", "extra_args": "-last-active-days=90"})
-    (tmp_path / "dbfs" / "assessment" / "export").mkdir(parents=True)
-    (tmp_path / "dbfs" / "assessment" / "export" / "stale.tf").write_text("old")
-    run_exporter.main(dbutils)
-    out = tmp_path / "dbfs" / "assessment" / "export"
-    assert (out / "compute.tf").exists() and (out / "exporter.log").exists()
-    assert not (out / "stale.tf").exists()  # the previous export is replaced
-    record = json.loads((out / "args.json").read_text())
-    assert record["env"] == {"DATABRICKS_HOST": "https://adb-1.2.databricks.azure.us",
-                             "DATABRICKS_TOKEN": "run-token", "DATABRICKS_AUTH_TYPE": "pat"}
-    args = record["args"]
-    assert "-noformat" in args and "-skip-interactive" in args and "-last-active-days=90" in args
-    assert "-listing=all,-settings,-wsconf" in args and "-excludeRegex=azgov-migration" in args
-
-
-def test_run_exporter_rejects_a_bad_checksum(tmp_path):
-    make_release(tmp_path / "dbfs" / "staged", "1.143.0", tamper=True)
-    dbutils = LocalDbutils(tmp_path / "dbfs", {"exporter_source": "dbfs:/staged"})
-    with pytest.raises(RuntimeError, match="Checksum mismatch"):
-        run_exporter.main(dbutils)
-
-
-def test_run_assess(tmp_path):
-    dbfs = tmp_path / "dbfs"
-    shutil.copytree(EXPORT, dbfs / "assessment" / "export")
-    # The bundle deploys src/azgov_migration next to src/notebooks. Point the notebook path at a copy of that layout.
-    files = tmp_path / "Workspace" / "Users" / "sp" / "files"
-    (files / "src" / "notebooks").mkdir(parents=True)
-    shutil.copytree(PKG, files / "src" / "azgov_migration", ignore=shutil.ignore_patterns("__pycache__"))
-    dbutils = LocalDbutils(dbfs, {"assessment_root": "dbfs:/assessment", "workspace_name": "finance"},
-                           notebook_path="/Users/sp/files/src/notebooks/run_assess")
-    original = run_assess.bundle_dir
-    run_assess.bundle_dir = lambda d: str(files / "src")
-    try:
-        run_assess.main(dbutils)
-    finally:
-        run_assess.bundle_dir = original
-    assert (dbfs / "assessment" / "report" / "report.md").exists()
-    summary = json.loads(dbutils.exit_value)
-    assert summary["workspace"] == "finance" and summary["findings_by_severity"]["blocker"] > 0
-    assert original(dbutils).endswith("/Workspace/Users/sp/files/src")
-
-
-def test_run_assess_needs_an_input(tmp_path):
-    dbutils = LocalDbutils(tmp_path / "dbfs", {"assessment_root": "dbfs:/nothing"})
-    run_assess.bundle_dir = lambda d: str(ROOT / "src")
-    with pytest.raises(RuntimeError, match="Found neither"):
-        run_assess.main(dbutils)
 
 
 def test_assess_skips_the_assessment_bundle_code(tmp_path):
@@ -175,6 +27,16 @@ def test_assess_skips_the_assessment_bundle_code(tmp_path):
     assert assess.main(["--export-dir", str(export), "--out", str(tmp_path / "r")]) == 0
     with open(tmp_path / "r" / "findings.csv") as f:
         assert not any(".bundle" in row["object_name"] for row in csv.DictReader(f))
+
+
+def test_the_target_legacy_uploads_the_notebook_from_an_ignored_folder():
+    # run_assessments.py deploys copies of the bundle in .assessment-runs/, which .gitignore lists. The bundle sync obeys
+    # .gitignore, so the target legacy must include the notebook. Without the include, the deploy uploads no files.
+    text = (ROOT / "databricks.yml").read_text()
+    legacy = text[text.index("\n  legacy:\n"):text.index("\n  new:\n")]
+    assert "      include:\n        - src/notebooks/*.py" in legacy
+    assert ".assessment-runs/" in (ROOT / ".gitignore").read_text().splitlines()
+    assert (NOTEBOOKS / "inventory_notebook.py").is_file()
 
 
 def make_reports(tmp_path) -> list[Path]:
@@ -219,23 +81,28 @@ args = sys.argv[1:]
 with open(os.environ["FAKE_CLI_LOG"], "a") as log:
     log.write(json.dumps({"cwd": os.getcwd(), "args": args}) + "\\n")
 profile = args[args.index("-p") + 1]
-if profile == "broken" and args[:2] == ["bundle", "run"]:
+if profile == "broken" and args[:3] == ["bundle", "run", "inventory"]:
     sys.exit(3)
 if args[:2] == ["fs", "cp"]:
-    assert args[4].endswith("/report"), args
-    shutil.copytree(os.environ["FAKE_REPORT"], args[5])
+    assert args[4].endswith("/inventory"), args
+    shutil.copytree(os.environ["FAKE_INVENTORY"], args[5])
+if args[:3] == ["bundle", "run", "export"]:
+    name = next(a[len("--var=export_name="):] for a in args if a.startswith("--var=export_name="))
+    shutil.copytree(os.environ["FAKE_EXPORT"], os.path.join(os.getcwd(), "export", name))
 """
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a script")
-def test_run_assessments(tmp_path, monkeypatch):
-    report = make_reports(tmp_path)[0]
+def test_run_assessments(tmp_path, monkeypatch, inventory_dir):
     cli = tmp_path / "fake-databricks"
     cli.write_text(FAKE_CLI)
     cli.chmod(0o755)
     log = tmp_path / "cli.log"
     monkeypatch.setenv("FAKE_CLI_LOG", str(log))
-    monkeypatch.setenv("FAKE_REPORT", str(report))
+    monkeypatch.setenv("FAKE_INVENTORY", str(inventory_dir))
+    monkeypatch.setenv("FAKE_EXPORT", str(EXPORT))
+    node_types = tmp_path / "node-types-new.json"
+    node_types.write_text(json.dumps({"node_types": [{"node_type_id": "Standard_E8ds_v5"}]}))
     workspaces = tmp_path / "workspaces.csv"
     workspaces.write_text("name,profile,assessment_root,collect_grants,node_type_id,spark_version\n"
                           "finance,legacy-finance,,TRUE,Standard_DS4_v2,\n"
@@ -243,22 +110,30 @@ def test_run_assessments(tmp_path, monkeypatch):
                           "ops,broken,,,,\n")
     out = tmp_path / "out"
     code = run_assessments.main([str(workspaces), "--out", str(out), "--work-dir", str(tmp_path / "work"),
-                                 "--parallel", "3", "--destroy", "--cli", str(cli)])
+                                 "--parallel", "3", "--destroy", "--cli", str(cli), "--exporter-binary", "exporter",
+                                 "--new-node-types", str(node_types)])
     assert code == 1  # ops failed
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     by_ws = {}
     for c in calls:
         by_ws.setdefault(Path(c["cwd"]).parent.name, []).append(c["args"])
-    assert [a[:2] for a in by_ws["finance"]] == [["bundle", "deploy"], ["bundle", "run"], ["fs", "cp"],
-                                                 ["bundle", "destroy"]]
-    deploy, run_ = by_ws["finance"][0], by_ws["finance"][1]
+    assert [a[:3] for a in by_ws["finance"]] == [["bundle", "deploy", "-t"], ["bundle", "run", "inventory"],
+                                                 ["fs", "cp", "-r"], ["bundle", "run", "export"],
+                                                 ["bundle", "destroy", "-t"]]
+    deploy, run_, _, export = by_ws["finance"][:4]
     assert "--var=node_type_id=Standard_DS4_v2" in deploy
-    assert run_[-1] == ("assessment_root=dbfs:/FileStore/azgov-migration/assessment,workspace_name=finance,"
-                        "collect_grants=true")
+    assert run_[-1] == "assessment_root=dbfs:/FileStore/azgov-migration/assessment,collect_grants=true"
+    assert "--var=export_name=finance" in export and "--var=export_compute=true" in export
+    assert f"--var=exporter_binary={Path.cwd() / 'exporter'}" in export  # an absolute path
     assert "--var=assessment_root=dbfs:/custom/root" in by_ws["hr"][0]
-    assert [a[:2] for a in by_ws["ops"]] == [["bundle", "deploy"], ["bundle", "run"], ["bundle", "destroy"]]
+    assert [a[:3] for a in by_ws["ops"]] == [["bundle", "deploy", "-t"], ["bundle", "run", "inventory"],
+                                             ["bundle", "destroy", "-t"]]
     assert len({Path(c["cwd"]) for c in calls}) == 3  # each workspace has its own bundle copy
-    assert (tmp_path / "work" / "finance" / "bundle" / "databricks.yml").exists()
-    assert not (tmp_path / "work" / "finance" / "bundle" / "tests").exists()
+    bundle = tmp_path / "work" / "finance" / "bundle"
+    assert (bundle / "databricks.yml").exists() and (bundle / "scripts" / "export.sh").exists()
+    assert not (bundle / "tests").exists() and not (bundle / "src" / "azgov_migration").exists()
+    summary = json.loads((out / "finance" / "summary.json").read_text())
+    assert len(summary["sources"]) == 2  # the export and the inventory
+    assert summary["node_type_source"] == "node-types-new.json"
     assert (out / "portfolio" / "portfolio.md").exists()
     assert sorted(p.name for p in out.iterdir()) == ["finance", "hr", "portfolio"]
