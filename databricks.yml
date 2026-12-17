@@ -9,7 +9,7 @@
 #   databricks bundle run assessment -t legacy -p <profile>
 #
 # Target new: tables and a dashboard in the new workspace, from the JSON Lines files that assess.py writes to
-# out/<workspace>/. See the README.
+# out/<workspace>/, and the skills for Genie Code. See the README and skills/README.md.
 #
 #   databricks bundle deploy -t new -p <profile> --var catalog=<catalog>
 #   databricks bundle run load -t new -p <profile> --var catalog=<catalog>
@@ -128,10 +128,12 @@ targets:
         lookup:
           warehouse: Serverless Starter Warehouse
     sync:
-      # Upload the code of the load job, and only the JSON Lines files of the assessment output. out/ is
-      # in .gitignore, so its files are uploaded only if they are included here. The exports are never uploaded.
+      # Upload the code of the load job and of the skills, and only the JSON Lines files of the assessment output.
+      # out/ is in .gitignore, so its files are uploaded only if they are included here. The exports are never
+      # uploaded.
       paths:
         - ./src/azgov_migration
+        - ./skills
         - ./out
       include:
         - out/**/*.jsonl
