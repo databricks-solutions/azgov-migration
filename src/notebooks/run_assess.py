@@ -31,7 +31,7 @@ def exists(dbutils, path):
 
 def main(dbutils):
     widgets = {"assessment_root": "dbfs:/FileStore/azgov-migration/assessment", "workspace_name": "",
-               "new_node_types_path": ""}
+               "new_node_types_path": "", "new_spark_versions_path": ""}
     for key, default in widgets.items():
         dbutils.widgets.text(key, default)
     p = {key: dbutils.widgets.get(key).strip() for key in widgets}
@@ -53,6 +53,9 @@ def main(dbutils):
     if p["new_node_types_path"]:
         dbutils.fs.cp(p["new_node_types_path"], f"file:{local}/node-types-new.json")
         args += ["--new-node-types", f"{local}/node-types-new.json"]
+    if p["new_spark_versions_path"]:
+        dbutils.fs.cp(p["new_spark_versions_path"], f"file:{local}/spark-versions-new.json")
+        args += ["--new-spark-versions", f"{local}/spark-versions-new.json"]
     if p["workspace_name"]:
         args += ["--workspace-name", p["workspace_name"]]
 

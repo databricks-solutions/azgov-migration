@@ -158,13 +158,15 @@ def test_export_rules(tmp_path):
     assert any("Standard_E8s_v3" in d for d in details("NODE-001"))
     assert any("Standard_DS4_v2" in d for d in details("NODE-001"))  # pipeline cluster
     assert not any("Standard_E8ds_v5" in d or "Standard_D4ds_v5" in d for d in details("NODE-001"))
-    assert details("NODE-002") == ["Standard_DS3_v2"]
+    # The policy allows Standard_DS3_v2 and Standard_E8ds_v5, so clusters can still use one allowed node type.
+    assert "NODE-002" not in rules
+    assert details("NODE-004") == ["policy rule node_type_id (allowlist): these node types cannot start: Standard_DS3_v2"]
     assert any("10.4.x" in d for d in details("DBR-001"))
     assert any("12.2.x" in d for d in details("DBR-001"))
-    assert any("policy allows 11.3.x" in d for d in details("DBR-001"))
+    assert "policy rule spark_version (fixed) = 11.3.x-scala2.12" in details("DBR-001")
     assert any("LEGACY_PASSTHROUGH" in d for d in details("ACCESS-001"))
     assert any("not set" in d for d in details("ACCESS-001"))  # job cluster without data_security_mode
-    assert any("policy sets LEGACY_TABLE_ACL" in d for d in details("ACCESS-001"))
+    assert "policy rule data_security_mode (fixed) = LEGACY_TABLE_ACL" in details("ACCESS-001")
     assert len(rules["ACCESS-002"]) == 2
     assert len(rules["ACCESS-003"]) == 1
     assert len(rules["INIT-001"]) == 1
@@ -310,6 +312,19 @@ def test_summary_has_no_error_text(tmp_path, inventory_dir):
     assert "secret-path" in (out / "report.md").read_text()  # the report still explains what failed
 
 
+def spark_versions_file(tmp_path, *keys):
+    """Write a runtime version list of the new workspace, in the format of `databricks clusters spark-versions`."""
+    path = tmp_path / "spark-versions-new.json"
+    path.write_text(json.dumps({"versions": [{"key": k, "name": k} for k in keys]}))
+    return path
+
+
+def lists(tmp_path, *node_type_ids, versions=("13.3.x-scala2.12", "15.4.x-scala2.12")):
+    """The options for both lists of the new workspace."""
+    return ["--new-node-types", str(node_types_file(tmp_path, *node_type_ids)),
+            "--new-spark-versions", str(spark_versions_file(tmp_path, *versions))]
+
+
 def node_types_file(tmp_path, *node_type_ids):
     """Write a node type list of the new workspace, in the format of `databricks clusters list-node-types`."""
     path = tmp_path / "node-types-new.json"
@@ -319,7 +334,7 @@ def node_types_file(tmp_path, *node_type_ids):
 
 def test_fail_on_blocker(tmp_path, capsys):
     args = ["--export-dir", str(FIXTURES / "legacy_export"), "--out", str(tmp_path / "r"),
-            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
+            *lists(tmp_path, "Standard_E8ds_v6")]
     assert assess.main([*args, "--fail-on", "blocker"]) == assess.GATE_FAILED
     assert "NODE-001 (blocker)" in capsys.readouterr().out
     assert (tmp_path / "r" / "report.md").exists()  # the report is written even when the check fails
@@ -335,8 +350,7 @@ def test_fail_on_passes_on_a_clean_export(tmp_path, capsys):
   data_security_mode = "USER_ISOLATION"
 }
 ''')
-    args = ["--export-dir", str(clean), "--out", str(tmp_path / "r"),
-            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v5"))]
+    args = ["--export-dir", str(clean), "--out", str(tmp_path / "r"), *lists(tmp_path, "Standard_E8ds_v5")]
     assert assess.main([*args, "--fail-on", "blocker"]) == 0
     assert "Readiness check passed" in capsys.readouterr().out
     assert assess.main([*args, "--fail-on", "review"]) == 0  # CLU-001 is info, below review
@@ -353,7 +367,7 @@ def test_fail_on_allow(tmp_path, capsys):
 }
 ''')
     args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker",
-            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
+            *lists(tmp_path, "Standard_E8ds_v6")]
     assert assess.main(args) == assess.GATE_FAILED
     assert assess.main([*args, "--allow", "NODE-001"]) == 0
     assert "allowed: NODE-001" in capsys.readouterr().out
@@ -374,8 +388,7 @@ def test_fail_on_stages(tmp_path, capsys):
 ''')
     args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker"]
     assert assess.main([*args, "--stages", "1"]) == 0  # stage 1 doesn't need the node types of the new workspace
-    nodes = ["--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
-    assert assess.main([*args, *nodes, "--stages", "1,3"]) == assess.GATE_FAILED
+    assert assess.main([*args, *lists(tmp_path, "Standard_E8ds_v6"), "--stages", "1,3"]) == assess.GATE_FAILED
     assert "in stages 1,3" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         assess.main([*args, "--stages", "one"])
@@ -430,7 +443,7 @@ def test_job_task_with_a_legacy_cluster_id(tmp_path, capsys):
     assert "literal uses 0123-456789-abcdefgh" in detail["JOB-005"]
     assert "reference uses ${databricks_cluster.shared.id}" in detail["JOB-001"]
     args = ["--export-dir", str(export), "--out", str(tmp_path / "r"), "--fail-on", "blocker",
-            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
+            *lists(tmp_path, "Standard_E8ds_v6")]
     assert assess.main(args) == assess.GATE_FAILED
     assert "JOB-005 (blocker)" in capsys.readouterr().out
 
@@ -467,3 +480,144 @@ def test_rules_file_marks_rules_without_input(tmp_path):
         rows[row["rule_id"]] = row
     assert rows["TBL-001"]["assessed"] is False and rows["TBL-001"]["findings"] == 0  # no inventory
     assert rows["NODE-001"]["assessed"] is True
+
+
+def test_fail_on_stage_3_needs_both_lists(tmp_path, capsys):
+    args = ["--export-dir", str(FIXTURES / "legacy_export"), "--out", str(tmp_path / "r"), "--fail-on", "blocker",
+            "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
+    with pytest.raises(SystemExit):
+        assess.main(args)
+    assert "needs --new-spark-versions" in capsys.readouterr().err
+
+
+def write_export(tmp_path, text):
+    export = tmp_path / "export"
+    export.mkdir()
+    (export / "main.tf").write_text(text)
+    return export
+
+
+def findings(rows, rule_id):
+    return sorted((r["location"], r["detail"]) for r in rows if r["rule_id"] == rule_id)
+
+
+def test_runtime_versions_of_the_new_workspace(tmp_path):
+    export = write_export(tmp_path, r"""resource "databricks_cluster" "c" {
+  cluster_name       = "c"
+  spark_version      = "14.2.x-scala2.12"
+  node_type_id       = "Standard_E8ds_v6"
+  data_security_mode = "SINGLE_USER"
+}
+resource "databricks_instance_pool" "p" {
+  instance_pool_name       = "p"
+  node_type_id             = "Standard_E8ds_v6"
+  preloaded_spark_versions = ["11.3.x-scala2.12", "15.4.x-scala2.12", "14.1.x-scala2.12"]
+}
+resource "databricks_cluster_policy" "pol" {
+  name       = "pol"
+  definition = "{\"spark_version\": {\"type\": \"allowlist\", \"values\": [\"14.1.x-scala2.12\", \"15.4.x-scala2.12\"]}, \"spark_version.x\": {\"type\": \"fixed\", \"value\": \"1\"}}"
+}
+resource "databricks_cluster_policy" "regex" {
+  name       = "regex"
+  definition = jsonencode({
+    "spark_version" : { "type" : "regex", "pattern" : "^9\\." }
+  })
+}
+""")
+    _, rows = run_assess(tmp_path, "--export-dir", str(export), *lists(tmp_path, "Standard_E8ds_v6"))
+    assert findings(rows, "DBR-003") == [
+        ("main.tf:10", "databricks_instance_pool.p.preloaded_spark_versions = 14.1.x-scala2.12"),
+        ("main.tf:18", "policy rule spark_version (regex): no version that the new workspace offers matches ^9\\."),
+        ("main.tf:3", "databricks_cluster.c.spark_version = 14.2.x-scala2.12"),
+    ]
+    assert findings(rows, "DBR-004") == [
+        ("main.tf:14", "policy rule spark_version (allowlist): these versions are not offered: 14.1.x-scala2.12")]
+    assert findings(rows, "DBR-001") == [("main.tf:10", "databricks_instance_pool.p.preloaded_spark_versions = 11.3.x-scala2.12")]
+    # Without the list, the rules that need it do not run, and the report says so.
+    out, rows = run_assess(tmp_path / "without", "--export-dir", str(export))
+    assert not findings(rows, "DBR-003") and not findings(rows, "DBR-004")
+    assert "use --new-spark-versions" in (out / "report.md").read_text()
+
+
+def test_node_types_of_the_new_workspace(tmp_path):
+    export = write_export(tmp_path, r"""resource "databricks_cluster" "c" {
+  cluster_name        = "c"
+  spark_version       = "15.4.x-scala2.12"
+  node_type_id        = "Standard_E4ds_v6"
+  driver_node_type_id = "Standard_D8ds_v5"
+  data_security_mode  = "SINGLE_USER"
+}
+resource "databricks_cluster_policy" "pol" {
+  name       = "pol"
+  definition = jsonencode({
+    "node_type_id" : { "type" : "allowlist", "values" : ["Standard_D4ds_v6", "Standard_D8ds_v5"] },
+    "driver_node_type_id" : { "type" : "fixed", "value" : "Standard_D8ds_v5" }
+  })
+}
+resource "databricks_cluster_policy" "regex" {
+  name       = "regex"
+  definition = "{\"node_type_id\": {\"type\": \"regex\", \"pattern\": \"^Standard_F\"}}"
+}
+""")
+    node_types = tmp_path / "node-types-new.json"
+    node_types.write_text(json.dumps({"node_types": [
+        {"node_type_id": "Standard_D4ds_v6"},
+        {"node_type_id": "Standard_D8ds_v5", "node_info": {"status": ["NotEnabledOnSubscription"]}},
+        {"node_type_id": "Standard_E4ds_v6", "is_deprecated": True},
+    ]}))
+    _, rows = run_assess(tmp_path, "--export-dir", str(export), "--new-node-types", str(node_types))
+    assert findings(rows, "NODE-001") == [("main.tf:5", "databricks_cluster.c.driver_node_type_id = Standard_D8ds_v5")]
+    assert findings(rows, "NODE-003") == [("main.tf:4", "databricks_cluster.c.node_type_id = Standard_E4ds_v6")]
+    assert findings(rows, "NODE-004") == [
+        ("main.tf:10", "policy rule node_type_id (allowlist): these node types cannot start: Standard_D8ds_v5")]
+    assert findings(rows, "NODE-002") == [
+        ("main.tf:10", "policy rule driver_node_type_id (fixed) = Standard_D8ds_v5"),
+        ("main.tf:17", "policy rule node_type_id (regex): no node type that the new workspace can start matches ^Standard_F"),
+    ]
+
+
+def test_access_modes_in_policies_by_rule_type(tmp_path):
+    export = write_export(tmp_path, r"""resource "databricks_cluster" "c" {
+  cluster_name       = "c"
+  spark_version      = "15.4.x-scala2.12"
+  node_type_id       = "Standard_E8ds_v6"
+  data_security_mode = "SHARED_SPECIAL"
+}
+resource "databricks_cluster_policy" "forbidden" {
+  name       = "forbidden"
+  definition = jsonencode({
+    "data_security_mode" : { "type" : "blocklist", "values" : ["LEGACY_TABLE_ACL"] },
+    "spark_conf.spark.databricks.passthrough.enabled" : { "type" : "forbidden" }
+  })
+}
+resource "databricks_cluster_policy" "some" {
+  name       = "some"
+  definition = jsonencode({
+    "data_security_mode" : { "type" : "allowlist", "values" : ["USER_ISOLATION", "LEGACY_SINGLE_USER"] }
+  })
+}
+resource "databricks_cluster_policy" "only" {
+  name       = "only"
+  definition = jsonencode({
+    "data_security_mode" : { "type" : "allowlist", "values" : ["LEGACY_PASSTHROUGH"] },
+    "spark_conf.spark.databricks.passthrough.enabled" : { "type" : "fixed", "value" : "true" }
+  })
+}
+resource "databricks_cluster_policy" "regex" {
+  name       = "regex"
+  definition = jsonencode({
+    data_security_mode = { type = "regex", pattern = "LEGACY_.*" }
+  })
+}
+""")
+    _, rows = run_assess(tmp_path, "--export-dir", str(export))
+    assert findings(rows, "ACCESS-004") == [("main.tf:5", "databricks_cluster.c.data_security_mode = SHARED_SPECIAL")]
+    assert findings(rows, "ACCESS-001") == [
+        ("main.tf:22", "policy rule data_security_mode (allowlist): only legacy access modes: LEGACY_PASSTHROUGH")]
+    assert findings(rows, "ACCESS-002") == [("main.tf:22", "policy rule spark_conf.spark.databricks.passthrough.enabled (fixed)")]
+    access5 = findings(rows, "ACCESS-005")
+    assert [loc for loc, _ in access5] == ["main.tf:16", "main.tf:29"]
+    assert "also legacy access modes: LEGACY_SINGLE_USER" in access5[0][1]
+    assert "LEGACY_.* matches legacy access modes" in access5[1][1]
+    # The policy that forbids the modes gives no finding.
+    assert not [r for r in rows if r["object_name"] == "forbidden"]
