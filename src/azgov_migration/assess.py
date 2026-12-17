@@ -469,7 +469,71 @@ def md_escape(value: str) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
-def build_outputs(rules: Rules, findings: list[Finding], stats: dict, locations: list[dict], meta: dict) -> dict:
+CLUSTER_SPEC_KEYS = ("spark_version", "node_type_id", "driver_node_type_id", "data_security_mode")
+
+
+def block_index(resources: list[Resource]) -> dict:
+    """For each file, the blocks of the resources, so that a finding can find its block from its line."""
+    index = defaultdict(list)
+    for r in resources:
+        for b in r.block.walk():
+            if not b.is_map:
+                index[r.file].append((b.line, b.end, r, b))
+    return index
+
+
+def locate(index: dict, location: str) -> tuple[str, int | None, str, str]:
+    """Return the file, the line, the resource address, and the block path of a location such as jobs.tf:42."""
+    file, _, line = location.rpartition(":")
+    if not file or not line.isdigit():
+        return location, None, "", ""
+    best = None
+    for start, end, r, b in index.get(file, []):
+        if start <= int(line) <= end and (best is None or start >= best[0]):
+            best = (start, end, r, b)  # the innermost block that contains the line
+    if best is None:
+        return file, int(line), "", ""
+    return file, int(line), best[2].address, best[3].path()
+
+
+def jsonl(rows: list[dict]) -> str:
+    return "".join(json.dumps(row) + "\n" for row in rows)
+
+
+def table_outputs(rules: Rules, findings: list[Finding], counts: Counter, effort: dict, meta: dict,
+                  resources: list[Resource], assessed: set[str]) -> dict:
+    """JSON Lines files with flat fields, to load into tables. Each file has the same fields in each line."""
+    base = {"run_id": meta["input_digest"][:16], "workspace": meta["workspace"]}
+    index = block_index(resources)
+    finding_rows = []
+    for f in findings:
+        r = rules.by_id[f.rule_id]
+        file, line, address, block_path = locate(index, f.location)
+        finding_rows.append({**base, "rule_id": f.rule_id, "title": r["title"], "severity": r["severity"],
+                             "stage": r["stage"], "source": r["source"], "object_type": f.object_type,
+                             "object_name": f.object_name, "address": address, "block_path": block_path,
+                             "file": file, "line": line, "detail": f.detail, "recommendation": r["recommendation"],
+                             "doc_url": rules.doc_url(f.rule_id)})
+    rule_rows = [{**base, "rule_id": rule_id, "title": r["title"], "severity": r["severity"], "stage": r["stage"],
+                  "findings": counts.get(rule_id, 0), "effort_hours": effort.get(rule_id, 0.0),
+                  "assessed": r["source"] in assessed}
+                 for rule_id, r in sorted(rules.by_id.items())]
+    resource_rows = [{**base, "resource_type": r.type, "address": r.address, "file": r.file, "line": r.line}
+                     for r in sorted(resources, key=lambda x: (x.file, x.line))]
+    spec_rows = []
+    for r in sorted(resources, key=lambda x: (x.file, x.line)):
+        if r.type == "databricks_cluster_policy":
+            continue
+        for b in r.block.walk():
+            if not b.is_map and any(k in b.attrs for k in CLUSTER_SPEC_KEYS[:3]):
+                spec_rows.append({**base, "address": r.address, "block_path": b.path(),
+                                  **{k: b.value(k) for k in CLUSTER_SPEC_KEYS}, "file": r.file, "line": b.line})
+    return {"findings.jsonl": jsonl(finding_rows), "rules.jsonl": jsonl(rule_rows),
+            "resources.jsonl": jsonl(resource_rows), "cluster_specs.jsonl": jsonl(spec_rows)}
+
+
+def build_outputs(rules: Rules, findings: list[Finding], stats: dict, locations: list[dict], meta: dict,
+                  resources: list[Resource] = (), assessed: set[str] = frozenset()) -> dict:
     findings = sorted(
         set(findings),
         key=lambda f: (SEVERITY_ORDER[rules.by_id[f.rule_id]["severity"]], f.rule_id, f.location, f.object_name, f.detail),
@@ -582,6 +646,7 @@ def build_outputs(rules: Rules, findings: list[Finding], stats: dict, locations:
         "findings.csv": findings_csv,
         "external_locations.csv": locations_csv,
         "summary.json": json.dumps(summary, indent=2, sort_keys=False) + "\n",
+        **table_outputs(rules, findings, counts, effort, meta, list(resources), set(assessed)),
     }
 
 
@@ -616,6 +681,7 @@ def run(args) -> dict:
                            "secret scope backends, and MLflow objects weren't assessed.")
 
     suppress = {"MNT-001"} if sections.get("mounts", {}).get("status") == "ok" else set()
+    resources: list[Resource] = []
     if args.export_dir:
         resources = load_export(args.export_dir)
         findings += analyze_export(rules, resources, suppress)
@@ -665,7 +731,8 @@ def run(args) -> dict:
             "Systems outside the workspace that call it, such as Azure Data Factory, aren't assessed.",
         ],
     }
-    return build_outputs(rules, findings, stats, locations, meta)
+    assessed = ({"export", "code"} if args.export_dir else set()) | ({"inventory"} if args.inventory_dir else set())
+    return build_outputs(rules, findings, stats, locations, meta, resources, assessed)
 
 
 def main(argv=None):

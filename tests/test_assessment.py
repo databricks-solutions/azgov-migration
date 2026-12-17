@@ -252,7 +252,8 @@ def test_output_is_deterministic(tmp_path, inventory_dir):
     args = ["--export-dir", str(FIXTURES / "legacy_export"), "--inventory-dir", str(inventory_dir)]
     out1, _ = run_assess(tmp_path / "a", *args)
     out2, _ = run_assess(tmp_path / "b", *args)
-    for name in ("report.md", "findings.csv", "external_locations.csv", "summary.json"):
+    for name in ("report.md", "findings.csv", "external_locations.csv", "summary.json", "findings.jsonl",
+                 "rules.jsonl", "resources.jsonl", "cluster_specs.jsonl"):
         assert (out1 / name).read_bytes() == (out2 / name).read_bytes(), name
 
 
@@ -432,3 +433,37 @@ def test_job_task_with_a_legacy_cluster_id(tmp_path, capsys):
             "--new-node-types", str(node_types_file(tmp_path, "Standard_E8ds_v6"))]
     assert assess.main(args) == assess.GATE_FAILED
     assert "JOB-005 (blocker)" in capsys.readouterr().out
+
+
+def test_table_files(tmp_path, inventory_dir):
+    out, rows = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"),
+                           "--inventory-dir", str(inventory_dir))
+    tables = {}
+    for name in ("findings", "rules", "resources", "cluster_specs"):
+        lines = [json.loads(line) for line in (out / f"{name}.jsonl").read_text().splitlines()]
+        assert lines, name
+        assert len({tuple(line) for line in lines}) == 1, name  # the same fields in each line
+        tables[name] = lines
+    assert len(tables["findings"]) == len(rows)  # one line for each row of findings.csv
+    summary = json.loads((out / "summary.json").read_text())
+    assert {r["run_id"] for lines in tables.values() for r in lines} == {summary["input_digest"][:16]}
+    assert set(r["rule_id"] for r in tables["rules"]) == set(assess.Rules(PKG / "rules.toml", None).by_id)
+    assert sum(r["findings"] for r in tables["rules"]) == len(rows)
+    node = next(f for f in tables["findings"]
+                if f["rule_id"] == "NODE-001" and f["address"] == "databricks_job.nightly_etl_111")
+    assert (node["block_path"], node["file"], node["line"]) == ("job_cluster[main].new_cluster", "jobs.tf", 7)
+    mount = next(f for f in tables["findings"] if f["rule_id"] == "MNT-002")
+    assert (mount["file"], mount["line"], mount["address"]) == ("mounts.json", None, "")
+    assert len(tables["resources"]) == 14
+    spec = next(s for s in tables["cluster_specs"] if s["address"] == "databricks_cluster.shared_autoscaling_0123_456789")
+    assert (spec["spark_version"], spec["data_security_mode"]) == ("10.4.x-scala2.12", "LEGACY_PASSTHROUGH")
+
+
+def test_rules_file_marks_rules_without_input(tmp_path):
+    out, _ = run_assess(tmp_path, "--export-dir", str(FIXTURES / "legacy_export"))
+    rows = {}
+    for line in (out / "rules.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        rows[row["rule_id"]] = row
+    assert rows["TBL-001"]["assessed"] is False and rows["TBL-001"]["findings"] == 0  # no inventory
+    assert rows["NODE-001"]["assessed"] is True

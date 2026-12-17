@@ -211,6 +211,7 @@ The `assessment-report` directory contains:
 | `findings.csv` | Every finding, with its rule, severity, stage, object, location, and a link to the guidance. |
 | `external_locations.csv` | The storage that tables and mounts use. Each storage root needs a storage credential and an external location in the new environment. |
 | `summary.json` | Counts and effort estimates, for tracking across workspaces. |
+| `findings.jsonl`, `rules.jsonl`, `resources.jsonl`, `cluster_specs.jsonl` | The findings, the result of each rule, the resources of the export, and the cluster specifications, as JSON Lines files (one JSON object on each line). Load them into tables, for example for a dashboard. |
 
 Each finding has a severity:
 
