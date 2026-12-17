@@ -156,8 +156,8 @@ The target `new` needs serverless compute, a catalog for the tables, and a SQL w
 the warehouse with the name `Serverless Starter Warehouse`. To use a different warehouse, add
 `--var warehouse_id=<warehouse-id>`.
 
-The scripts `export` and `lists` need a POSIX shell. On Windows, use Git Bash or WSL, or run the commands of the
-scripts in [`databricks.yml`](databricks.yml) by hand.
+The scripts `export` and `lists` need Bash. On Windows, use Git Bash or WSL, or run the commands in
+[`scripts/export.sh`](scripts/export.sh) and [`scripts/lists.sh`](scripts/lists.sh) by hand.
 
 The CLI keeps a local deployment state for each target. If you deploy one target to two workspaces, the second deploy
 fails. For each other workspace, use a copy of the bundle folder or a new target.

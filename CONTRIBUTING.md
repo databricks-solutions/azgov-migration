@@ -35,6 +35,7 @@ The repository is public. Everything that you commit is published.
 | `src/azgov_migration/` | The Python package of the tools, such as the assessment. |
 | `src/notebooks/` | The notebooks that the bundle runs as jobs. |
 | `databricks.yml`, `resources/` | The bundle. One target for each place that it deploys to, for example `legacy`. |
+| `scripts/` | The scripts that the bundle runs on your computer, for example `databricks bundle run export`. |
 | `skills/<name>/` | A skill for AI agents, in the Agent Skills format. A skill can run the tools in `src/`. |
 | `dashboards/` | The dashboards that the bundle deploys. |
 | `tests/` | The tests of the code in `src/`. |
@@ -52,6 +53,7 @@ If you change the tested provider version, change all references to it:
 - the version callout, the example output of the install script, the alias, the Windows file names, and the
   checklist in `docs/03-migrate-workspace-assets/01-setup.md`
 - the default version in `install-exporter.sh`
+- the `version` in `scripts/export.sh`
 
 Recommend a version only after a test from a legacy workspace to a new workspace.
 
@@ -87,6 +89,7 @@ Recommend a version only after a test from a legacy workspace to a new workspace
 - Scripts are examples for customers. Keep them short, easy to read, and safe to run again.
 - Bash scripts start with `#!/usr/bin/env bash` and `set -euo pipefail`, read options with `getopts`, show the usage
   with `-h`, and run on macOS and Linux. Use commands that work with both the BSD and the GNU versions of tools.
+  The scripts in `scripts/` get their values from the variables of the bundle, so they do not read options.
 - Download only from official release sources, and verify the checksum of each download.
 - The Python code in `src/` uses only the Python standard library, and it runs on Python 3.11 or later.
 - When you change a rule in `rules.toml`, increase its `version`, because the report shows it.

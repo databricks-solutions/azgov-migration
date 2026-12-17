@@ -13,6 +13,7 @@ A deterministic assessment of a legacy workspace. See
 | `azgov_migration/run_assessments.py` | Deploys and runs the bundle in each workspace in a CSV file, and downloads the reports. |
 | `azgov_migration/aggregate.py` | Combines the reports of many workspaces into one portfolio report. |
 | `azgov_migration/load.py` | Loads the JSON Lines files of `assess.py` into tables in the new workspace (target `new`). |
+| `../scripts/` | The scripts `export` and `lists`, which the bundle runs on your computer. |
 | `../examples/01-prepare-legacy-workspace/workspaces.example.csv` | Example input for `run_assessments.py`. |
 | `../tests/` | Tests with a sample export and fakes for the notebook. |
 
