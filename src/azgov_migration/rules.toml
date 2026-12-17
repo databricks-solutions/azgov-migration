@@ -278,6 +278,17 @@ doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
 recommendation = "Change the task to a job cluster. The cluster ID does not exist in the new workspace, so the apply fails for the job."
 
 [[rules]]
+id = "JOB-006"
+title = "Job that a bundle deployed"
+severity = "required"
+stage = 3
+source = "export"
+effort_hours = 1.0
+effort_cap_hours = 40
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Remove the job from the export, and deploy its bundle to the new workspace with a target for the new workspace."
+
+[[rules]]
 id = "DLT-001"
 title = "Pipeline publishes to the Hive metastore"
 severity = "required"
@@ -340,6 +351,28 @@ source = "export"
 effort_hours = 0.0
 doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
 recommendation = "Provide the secret values for the apply. Azure Key Vault-backed scopes are reported separately (SEC-002)."
+
+[[rules]]
+id = "SEC-003"
+title = "Secret variable that needs a value at the apply"
+severity = "required"
+stage = 3
+source = "export"
+effort_hours = 0.05
+effort_cap_hours = 8
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Give a value for the variable at the apply, for example in terraform.tfvars. Do not commit that file."
+
+[[rules]]
+id = "SEC-004"
+title = "Secret scope that can be Azure Key Vault-backed"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 0.1
+effort_cap_hours = 4
+doc = "docs/03-migrate-workspace-assets/02-export.md#save-the-secret-scope-list"
+recommendation = "Save legacy-secret-scopes.json with the export, or run the inventory, to find the Azure Key Vault-backed scopes."
 
 [[rules]]
 id = "MNT-001"
