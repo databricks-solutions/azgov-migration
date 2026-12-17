@@ -19,6 +19,9 @@ resources:
         - name: new_node_types_path
           # Optional: output of `databricks clusters list-node-types --output json` for the new workspace.
           default: ""
+        - name: new_spark_versions_path
+          # Optional: output of `databricks clusters spark-versions --output json` for the new workspace.
+          default: ""
 
       job_clusters:
         - job_cluster_key: main

@@ -177,13 +177,15 @@ permission, the other sections still run, and the report lists the failed sectio
 | `dbfs_max_entries` | `200000` | Maximum number of DBFS entries to list. |
 | `parallelism` | `8` | Number of tables to describe at the same time. |
 
-### Step 3 (optional): Get the node types of the new workspace
+### Step 3 (optional): Get the lists of the new workspace
 
-By default, the assessment checks node types against the VM series that support virtual network encryption. If the
-new workspace exists, check against the node types that it can start instead:
+By default, the assessment checks node types against the VM series that support virtual network encryption, and it
+does not check if the new workspace offers the runtime versions. If the new workspace exists, save the node types that
+it can start and the runtime versions that it offers:
 
 ```sh
 databricks clusters list-node-types --profile new --output json > node-types-new.json
+databricks clusters spark-versions --profile new --output json > spark-versions-new.json
 ```
 
 ### Step 4: Run the assessment
@@ -195,6 +197,7 @@ python3 src/azgov_migration/assess.py \
   --export-dir export \
   --inventory-dir inventory \
   --new-node-types node-types-new.json \
+  --new-spark-versions spark-versions-new.json \
   --workspace-name "<workspace name>" \
   --out assessment-report
 ```
@@ -242,10 +245,11 @@ report in both cases.
 | When | Command | Checks |
 |---|---|---|
 | After the stage 1 fixes in the legacy workspace ([runbook](../runbook.md#stage-1-prepare-the-legacy-workspace) step 1.6) | `python3 assess.py --export-dir export --inventory-dir inventory --fail-on blocker --stages 1` | No stage 1 blockers remain, such as old Databricks Runtime versions, DBFS init scripts, or tables in the DBFS root. |
-| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `python3 assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace cannot start, legacy access modes, or job tasks with a legacy cluster ID. |
+| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `python3 assess.py --export-dir modified --new-node-types node-types-new.json --new-spark-versions spark-versions-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace cannot start, runtime versions that it does not offer, legacy access modes, or job tasks with a legacy cluster ID. |
 
-A readiness check for stage 3 needs `--new-node-types`. Without it, the check stops with an error, because the
-patterns in `rules.toml` can accept a node type that the new workspace cannot start.
+A readiness check for stage 3 needs `--new-node-types` and `--new-spark-versions`. Without them, the check stops with
+an error, because the patterns in `rules.toml` can accept a node type that the new workspace cannot start, and only
+the list of the new workspace shows the runtime versions that it offers.
 
 For an exception that you accept, such as a cluster that you'll fix by hand after the apply, add `--allow <rule ID>`.
 The readiness check doesn't check permissions of the identity for the migration, because the export doesn't contain

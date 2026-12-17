@@ -43,6 +43,9 @@ SEVERITY_ORDER = {"blocker": 0, "required": 1, "review": 2, "info": 3}
 CODE_EXTENSIONS = {".py", ".sql", ".scala", ".r", ".ipynb", ".sh"}
 BUILTIN_GROUPS = {"admins", "users", "account users"}
 LEGACY_ACCESS_MODES = {"NONE", "LEGACY_TABLE_ACL", "LEGACY_PASSTHROUGH", "LEGACY_SINGLE_USER", "LEGACY_SINGLE_USER_STANDARD"}
+UC_ACCESS_MODES = {"USER_ISOLATION", "SINGLE_USER", "DATA_SECURITY_MODE_AUTO", "DATA_SECURITY_MODE_STANDARD",
+                   "DATA_SECURITY_MODE_DEDICATED"}
+POLICY_KEYS = ("definition", "policy_family_definition_overrides")
 LEGACY_SPARK_CONF = ("spark.databricks.passthrough.enabled", "spark.databricks.acl.dfAclsEnabled",
                      "spark.databricks.repl.allowedLanguages")
 DIRECT_STORAGE_CONF = re.compile(r"^(spark\.hadoop\.)?fs\.azure\.(account|sas)")
@@ -65,7 +68,7 @@ class Finding:
 # Rules
 # ----------------------------------------------------------------------------------------------------------------------
 class Rules:
-    def __init__(self, path: Path, new_node_types: Path | None):
+    def __init__(self, path: Path, new_node_types: Path | None, new_spark_versions: Path | None = None):
         self.path = path
         data = tomllib.loads(path.read_text())
         self.version = data["version"]
@@ -75,20 +78,36 @@ class Rules:
         self.supported_patterns = [re.compile(p) for p in data["node_types"]["supported_patterns"]]
         self.min_dbr = tuple(int(x) for x in data["dbr"]["minimum"].split("."))
         self.effort_sizes = data.get("effort", {}).get("sizes", [])
-        self.new_node_types: set[str] | None = None
+        self.node_types: dict[str, dict] | None = None  # all node types that the new workspace lists
+        self.new_node_types: set[str] | None = None  # the node types that the new workspace can start
         self.new_node_types_source = None
         if new_node_types:
-            body = json.loads(new_node_types.read_text())
+            body = json.loads(hcl.read_text(new_node_types))
             types = body.get("node_types", body) if isinstance(body, dict) else body
+            self.node_types = {t["node_type_id"]: t for t in types}
             self.new_node_types = {
-                t["node_type_id"] for t in types if not ((t.get("node_info") or {}).get("status"))
+                k for k, t in self.node_types.items() if not ((t.get("node_info") or {}).get("status"))
             }
             self.new_node_types_source = new_node_types.name
+        self.spark_versions: set[str] | None = None  # the runtime versions that the new workspace offers
+        self.spark_versions_source = None
+        if new_spark_versions:
+            body = json.loads(hcl.read_text(new_spark_versions))
+            versions = body.get("versions", body) if isinstance(body, dict) else body
+            self.spark_versions = {v["key"] if isinstance(v, dict) else v for v in versions}
+            self.spark_versions_source = new_spark_versions.name
 
     def node_type_supported(self, node_type: str) -> bool:
         if self.new_node_types is not None:
             return node_type in self.new_node_types
         return any(p.match(node_type) for p in self.supported_patterns)
+
+    def node_type_deprecated(self, node_type: str) -> bool:
+        return bool(self.node_types and (self.node_types.get(node_type) or {}).get("is_deprecated"))
+
+    def version_offered(self, version: str) -> bool:
+        """True if the new workspace offers the runtime version, or if there is no list of versions."""
+        return self.spark_versions is None or version.startswith("auto:") or version in self.spark_versions
 
     def doc_url(self, rule_id: str) -> str:
         return f"{self.docs_base_url}/{self.by_id[rule_id]['doc']}"
@@ -149,8 +168,13 @@ def check_cluster_spec(rules: Rules, r: Resource, spec: hcl.Block, out: list[Fin
     where = f"{r.address}{'.' + path if path else ''}"
     for key in ("node_type_id", "driver_node_type_id"):
         node_type = spec.value(key)
-        if isinstance(node_type, str) and not node_type.startswith("${") and not rules.node_type_supported(node_type):
+        if not isinstance(node_type, str) or node_type.startswith("${"):
+            continue
+        if not rules.node_type_supported(node_type):
             out.append(Finding("NODE-001", r.type, r.display_name, r.at(spec.line_of(key)),
+                               f"{where}.{key} = {node_type}"))
+        elif rules.node_type_deprecated(node_type):
+            out.append(Finding("NODE-003", r.type, r.display_name, r.at(spec.line_of(key)),
                                f"{where}.{key} = {node_type}"))
     spark_version = spec.value("spark_version")
     if isinstance(spark_version, str):
@@ -160,10 +184,25 @@ def check_cluster_spec(rules: Rules, r: Resource, spec: hcl.Block, out: list[Fin
             out.append(Finding("DBR-002", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
         elif dbr < rules.min_dbr:
             out.append(Finding("DBR-001", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
+        elif not rules.version_offered(spark_version):
+            out.append(Finding("DBR-003", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
         mode = spec.value("data_security_mode")
         if mode is None or mode in LEGACY_ACCESS_MODES:
             out.append(Finding("ACCESS-001", r.type, r.display_name, r.at(spec.line_of("data_security_mode")),
                                f"{where}.data_security_mode = {mode or 'not set'}"))
+        elif isinstance(mode, str) and not mode.startswith("${") and mode not in UC_ACCESS_MODES:
+            out.append(Finding("ACCESS-004", r.type, r.display_name, r.at(spec.line_of("data_security_mode")),
+                               f"{where}.data_security_mode = {mode}"))
+    preloaded = spec.value("preloaded_spark_versions")
+    for version in preloaded if isinstance(preloaded, list) else []:
+        if not isinstance(version, str) or version.startswith("${"):
+            continue
+        at = r.at(spec.line_of("preloaded_spark_versions"))
+        dbr = parse_dbr(version)
+        if dbr is not None and dbr < rules.min_dbr:
+            out.append(Finding("DBR-001", r.type, r.display_name, at, f"{where}.preloaded_spark_versions = {version}"))
+        elif not rules.version_offered(version):
+            out.append(Finding("DBR-003", r.type, r.display_name, at, f"{where}.preloaded_spark_versions = {version}"))
     conf, conf_lines = spec.map("spark_conf"), spec.map_lines("spark_conf")
     for key in sorted(conf):
         at = r.at(conf_lines.get(key) or spec.line_of("spark_conf"))
@@ -179,24 +218,133 @@ def check_cluster_spec(rules: Rules, r: Resource, spec: hcl.Block, out: list[Fin
                                f"{where}.init_scripts[{i}]: {dest}"))
 
 
+def policy_rules(r: Resource) -> list[tuple[str, str, dict]] | None:
+    """The rules of a cluster policy as (attribute, rule name, rule). None if a definition is not JSON."""
+    out = []
+    for key in POLICY_KEYS:
+        raw = r.block.raw(key)
+        if raw is None:
+            continue
+        text = hcl.literal(raw) or hcl.jsonencode_object(raw)
+        try:
+            parsed = json.loads(text) if text else None
+        except ValueError:
+            parsed = None
+        if not isinstance(parsed, dict):
+            return None
+        out += [(key, name, rule) for name, rule in parsed.items() if isinstance(rule, dict)]
+    return out
+
+
+def rule_values(rule: dict) -> dict:
+    """The values of a policy rule: fixed, default, allowlist, and the regex pattern."""
+    t = rule.get("type")
+    return {
+        "fixed": [rule["value"]] if t == "fixed" and isinstance(rule.get("value"), str) else [],
+        "default": [rule["defaultValue"]] if isinstance(rule.get("defaultValue"), str) else [],
+        "allow": [v for v in rule.get("values", []) if isinstance(v, str)] if t == "allowlist" else [],
+        "regex": rule["pattern"] if t == "regex" and isinstance(rule.get("pattern"), str) else None,
+    }
+
+
+def regex_matches(pattern: str, values) -> list[str] | None:
+    try:
+        rx = re.compile(pattern)
+    except re.error:
+        return None
+    return sorted(v for v in values if rx.search(v))
+
+
+def short(values: list[str], n: int = 8) -> str:
+    values = sorted(values)
+    return ", ".join(values[:n]) + (f", and {len(values) - n} more" if len(values) > n else "")
+
+
+def analyze_policy(rules: Rules, r: Resource, out: list[Finding]):
+    parsed = policy_rules(r)
+    if parsed is None:  # a definition that is not JSON, for example an expression: search its text
+        definition = str(r.get("definition", ""))
+        at = r.at(r.block.line_of("definition"))
+        for nt in sorted(set(NODE_TYPE_TEXT.findall(definition))):
+            if not rules.node_type_supported(nt):
+                out.append(Finding("NODE-002", r.type, r.display_name, at, nt))
+        for sv in sorted(set(DBR_TEXT.findall(definition))):
+            if (parse_dbr(sv) or (0, 0)) < rules.min_dbr:
+                out.append(Finding("DBR-001", r.type, r.display_name, at, f"policy allows {sv}"))
+        for mode in sorted(set(re.findall(r"LEGACY_[A-Z_]+", definition))):
+            out.append(Finding("ACCESS-001", r.type, r.display_name, at, f"policy sets {mode}"))
+        for key in LEGACY_SPARK_CONF:
+            if key in definition:
+                out.append(Finding("ACCESS-002", r.type, r.display_name, at, f"policy sets {key}"))
+        return
+
+    def add(rule_id, detail):
+        out.append(Finding(rule_id, r.type, r.display_name, at, detail))
+
+    for key, name, rule in parsed:
+        at = r.at(r.block.line_of(key))
+        v = rule_values(rule)
+        values = [("fixed", x) for x in v["fixed"]] + [("default", x) for x in v["default"]]
+        if name in ("node_type_id", "driver_node_type_id"):
+            for kind, nt in values:
+                if not rules.node_type_supported(nt):
+                    add("NODE-002", f"policy rule {name} ({kind}) = {nt}")
+                elif rules.node_type_deprecated(nt):
+                    add("NODE-003", f"policy rule {name} ({kind}) = {nt}")
+            bad = [nt for nt in v["allow"] if not rules.node_type_supported(nt)]
+            if bad and len(bad) == len(v["allow"]):
+                add("NODE-002", f"policy rule {name} (allowlist): no allowed node type can start: {short(bad)}")
+            elif bad:
+                add("NODE-004", f"policy rule {name} (allowlist): these node types cannot start: {short(bad)}")
+            if v["regex"] is not None and rules.new_node_types is not None:
+                if regex_matches(v["regex"], rules.new_node_types) == []:
+                    add("NODE-002", f"policy rule {name} (regex): no node type that the new workspace can start "
+                                    f"matches {v['regex']}")
+        elif name == "spark_version":
+            for kind, sv in values:
+                dbr = parse_dbr(sv)
+                if dbr is not None and dbr < rules.min_dbr:
+                    add("DBR-001", f"policy rule spark_version ({kind}) = {sv}")
+                elif not rules.version_offered(sv):
+                    add("DBR-003", f"policy rule spark_version ({kind}) = {sv}")
+            for sv in v["allow"]:
+                dbr = parse_dbr(sv)
+                if dbr is not None and dbr < rules.min_dbr:
+                    add("DBR-001", f"policy rule spark_version (allowlist) allows {sv}")
+            bad = [sv for sv in v["allow"] if not rules.version_offered(sv)]
+            if bad and len(bad) == len(v["allow"]):
+                add("DBR-003", f"policy rule spark_version (allowlist): no allowed version is offered: {short(bad)}")
+            elif bad:
+                add("DBR-004", f"policy rule spark_version (allowlist): these versions are not offered: {short(bad)}")
+            if v["regex"] is not None and rules.spark_versions is not None:
+                if regex_matches(v["regex"], rules.spark_versions) == []:
+                    add("DBR-003", f"policy rule spark_version (regex): no version that the new workspace offers "
+                                   f"matches {v['regex']}")
+        elif name == "data_security_mode":
+            for kind, mode in values:
+                if mode in LEGACY_ACCESS_MODES:
+                    add("ACCESS-001", f"policy rule data_security_mode ({kind}) = {mode}")
+            legacy = [m for m in v["allow"] if m in LEGACY_ACCESS_MODES]
+            if legacy and len(legacy) == len(v["allow"]):
+                add("ACCESS-001", f"policy rule data_security_mode (allowlist): only legacy access modes: {short(legacy)}")
+            elif legacy:
+                add("ACCESS-005", f"policy rule data_security_mode (allowlist): also legacy access modes: {short(legacy)}")
+            if v["regex"] is not None:
+                matched = regex_matches(v["regex"], LEGACY_ACCESS_MODES)
+                if matched:
+                    add("ACCESS-005", f"policy rule data_security_mode (regex): {v['regex']} matches legacy access "
+                                      f"modes: {short(matched)}")
+        elif name.startswith("spark_conf.") and name[len("spark_conf."):] in LEGACY_SPARK_CONF:
+            if rule.get("type") != "forbidden":
+                add("ACCESS-002", f"policy rule {name} ({rule.get('type')})")
+
+
 def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) -> list[Finding]:
     out: list[Finding] = []
     for r in resources:
         b = r.block
         if r.type == "databricks_cluster_policy":
-            definition = str(r.get("definition", ""))
-            at = r.at(b.line_of("definition"))
-            for nt in sorted(set(NODE_TYPE_TEXT.findall(definition))):
-                if not rules.node_type_supported(nt):
-                    out.append(Finding("NODE-002", r.type, r.display_name, at, nt))
-            for sv in sorted(set(DBR_TEXT.findall(definition))):
-                if (parse_dbr(sv) or (0, 0)) < rules.min_dbr:
-                    out.append(Finding("DBR-001", r.type, r.display_name, at, f"policy allows {sv}"))
-            for mode in sorted(set(re.findall(r"LEGACY_[A-Z_]+", definition))):
-                out.append(Finding("ACCESS-001", r.type, r.display_name, at, f"policy sets {mode}"))
-            for key in LEGACY_SPARK_CONF:
-                if key in definition:
-                    out.append(Finding("ACCESS-002", r.type, r.display_name, at, f"policy sets {key}"))
+            analyze_policy(rules, r, out)
             continue
 
         for d in b.walk():
@@ -582,6 +730,8 @@ def build_outputs(rules: Rules, findings: list[Finding], stats: dict, locations:
     md.append("Sources: " + ", ".join(meta["sources"]) + ".\n")
     if meta.get("node_type_source"):
         md.append(f"Node types checked against: {meta['node_type_source']}.\n")
+    if meta.get("spark_version_source"):
+        md.append(f"Runtime versions checked against: {meta['spark_version_source']}.\n")
     md.append("## Summary\n")
     md.append("| Severity | Findings |\n|---|---|")
     for s in SEVERITY_ORDER:
@@ -651,10 +801,11 @@ def build_outputs(rules: Rules, findings: list[Finding], stats: dict, locations:
 
 
 def run(args) -> dict:
-    rules = Rules(args.rules, args.new_node_types)
+    rules = Rules(args.rules, args.new_node_types, args.new_spark_versions)
     findings: list[Finding] = []
     stats: dict[str, int] = {}
     sources, limitations, digest_files = [], [], [args.rules]
+    digest_files += [f for f in (args.new_node_types, args.new_spark_versions) if f]  # the lists change the result
     locations: list[dict] = []
     sections: dict = {}
     manifests: list[dict] = []
@@ -698,6 +849,9 @@ def run(args) -> dict:
             limitations.append("Node types were checked against the patterns in rules.toml, not against the new "
                                "workspace. A node type can match a pattern and not start in the new workspace. For "
                                "the readiness check, use --new-node-types.")
+        if rules.spark_versions is None:
+            limitations.append("Runtime versions were not checked against the versions that the new workspace "
+                               "offers (DBR-003, DBR-004). For the readiness check, use --new-spark-versions.")
     else:
         limitations.append("No exporter output: clusters, jobs, policies, permissions, and code weren't assessed.")
 
@@ -725,6 +879,7 @@ def run(args) -> dict:
         "sources": sources,
         "input_digest": digest_inputs(digest_files),
         "node_type_source": rules.new_node_types_source or "virtual network encryption series in rules.toml",
+        "spark_version_source": rules.spark_versions_source or "",
         "limitations": limitations + [
             "Unqualified table names in code (for example `SELECT * FROM sales`) aren't detected.",
             "Storage account permissions in Azure (RBAC and ACLs) aren't assessed.",
@@ -742,6 +897,8 @@ def main(argv=None):
     parser.add_argument("--inventory-dir", type=Path, help="Downloaded output of inventory_notebook.py")
     parser.add_argument("--new-node-types", type=Path,
                         help="Output of `databricks clusters list-node-types --output json` for the new workspace")
+    parser.add_argument("--new-spark-versions", type=Path,
+                        help="Output of `databricks clusters spark-versions --output json` for the new workspace")
     parser.add_argument("--rules", type=Path, default=here / "rules.toml", help="Rules file (default: rules.toml)")
     parser.add_argument("--workspace-name", help="Name for the report title")
     parser.add_argument("--exclude-code-paths", default=r"(^|/)\.bundle/azgov-migration/",
@@ -771,10 +928,13 @@ def main(argv=None):
         unknown = sorted(set(args.allow) - set(rules.by_id))
         if unknown:
             parser.error(f"unknown rule IDs in --allow: {', '.join(unknown)}")
-        node_stages = {rules.by_id[rule_id]["stage"] for rule_id in ("NODE-001", "NODE-002")}
-        if args.export_dir and not args.new_node_types and stages & node_stages:
-            parser.error("--fail-on for stage 3 needs --new-node-types. Without the node types of the new "
-                         "workspace, a node type can match a pattern in rules.toml and not start in the new workspace.")
+        list_stages = {rules.by_id[rule_id]["stage"] for rule_id in ("NODE-001", "NODE-002", "DBR-003")}
+        missing = [flag for flag, path in (("--new-node-types", args.new_node_types),
+                                           ("--new-spark-versions", args.new_spark_versions)) if not path]
+        if args.export_dir and missing and stages & list_stages:
+            parser.error(f"--fail-on for stage 3 needs {' and '.join(missing)}. Without the lists of the new "
+                         "workspace, the check cannot find node types that the new workspace cannot start and "
+                         "runtime versions that it does not offer.")
 
     outputs = run(args)
     args.out.mkdir(parents=True, exist_ok=True)

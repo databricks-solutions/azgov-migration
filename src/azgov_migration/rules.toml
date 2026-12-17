@@ -12,7 +12,7 @@
 # Effort weights (effort_hours per finding, capped at effort_cap_hours per rule) are placeholders. Calibrate them with
 # the results of real migrations before you use the estimate for planning.
 
-version = "0.1.0"
+version = "0.2.0"
 docs_base_url = "https://github.com/databricks-solutions/azgov-migration/blob/main"
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -59,6 +59,28 @@ doc = "docs/03-migrate-workspace-assets/03-modify.md#map-node-types"
 recommendation = "Update the node types in the policy definition. Check regular expression policies by hand."
 
 [[rules]]
+id = "NODE-003"
+title = "Node type that the new workspace marks as deprecated"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 0.1
+effort_cap_hours = 8
+doc = "docs/03-migrate-workspace-assets/03-modify.md#map-node-types"
+recommendation = "Change to a node type that is not deprecated."
+
+[[rules]]
+id = "NODE-004"
+title = "Cluster policy allowlist has node types that the new workspace cannot start"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 8
+doc = "docs/03-migrate-workspace-assets/03-modify.md#map-node-types"
+recommendation = "Remove the node types that the new workspace cannot start from the allowlist."
+
+[[rules]]
 id = "DBR-001"
 title = "Databricks Runtime version earlier than 13.3 LTS"
 severity = "blocker"
@@ -79,6 +101,28 @@ effort_hours = 0.25
 effort_cap_hours = 4
 doc = "README.md#migration-approach"
 recommendation = "Check the spark_version value. It can be a custom image or a reference to another resource."
+
+[[rules]]
+id = "DBR-003"
+title = "Databricks Runtime version that the new workspace does not offer"
+severity = "blocker"
+stage = 3
+source = "export"
+effort_hours = 0.5
+effort_cap_hours = 40
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Change the version to a version that the new workspace offers, for example the next LTS version. Test the workload on it."
+
+[[rules]]
+id = "DBR-004"
+title = "Cluster policy also allows versions that the new workspace does not offer"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 8
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Remove or replace the versions that the new workspace does not offer."
 
 [[rules]]
 id = "ACCESS-001"
@@ -112,6 +156,28 @@ effort_hours = 1.0
 effort_cap_hours = 24
 doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
 recommendation = "Remove the fs.azure.account settings, and create an external location for the storage."
+
+[[rules]]
+id = "ACCESS-004"
+title = "Access mode that is not known"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 4
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Check the data_security_mode value. It is not a legacy access mode and not a Unity Catalog access mode."
+
+[[rules]]
+id = "ACCESS-005"
+title = "Cluster policy also allows legacy access modes"
+severity = "review"
+stage = 3
+source = "export"
+effort_hours = 0.25
+effort_cap_hours = 8
+doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
+recommendation = "Remove the legacy access modes from the policy when no cluster needs them."
 
 [[rules]]
 id = "INIT-001"
