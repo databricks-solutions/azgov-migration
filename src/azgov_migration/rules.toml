@@ -224,6 +224,17 @@ doc = "README.md#migration-approach"
 recommendation = "Rebuild the library as a wheel. Databricks Runtime 14.0 and above don't support egg libraries."
 
 [[rules]]
+id = "LIB-003"
+title = "Requirements file stored in DBFS"
+severity = "required"
+stage = 1
+source = "export"
+effort_hours = 0.5
+effort_cap_hours = 16
+doc = "README.md#migration-approach"
+recommendation = "Move the requirements file out of DBFS, and reference it from a Unity Catalog volume or workspace files."
+
+[[rules]]
 id = "JOB-001"
 title = "Job task uses an exported all-purpose cluster"
 severity = "review"
@@ -455,6 +466,17 @@ doc = "README.md#migration-approach"
 recommendation = "Check the error. The table can point to missing storage, or the cluster can lack access to it."
 
 [[rules]]
+id = "TBL-007"
+title = "External table in the workspace root storage account"
+severity = "blocker"
+stage = 1
+source = "inventory"
+effort_hours = 1.0
+effort_cap_hours = 80
+doc = "README.md#migration-approach"
+recommendation = "Move the data to storage that the new environment can reach. The workspace root storage account belongs to the legacy workspace, and it is deleted with the workspace."
+
+[[rules]]
 id = "FN-001"
 title = "Permanent function in the Hive metastore"
 severity = "review"
@@ -639,6 +661,30 @@ effort_cap_hours = 40
 doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
 recommendation = "Standard access mode (USER_ISOLATION) doesn't support RDD APIs. Use dedicated access mode or rewrite with DataFrames."
 pattern = '''(\bsc\.(parallelize|textFile|wholeTextFiles|broadcast|_jsc)|sparkContext\.|\.rdd\b)'''
+
+[[rules]]
+id = "CODE-008"
+title = "Code refers to a workspace hostname"
+severity = "required"
+stage = 4
+source = "code"
+effort_hours = 0.5
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Change the hostname to the new workspace, or read it from configuration. A legacy hostname stops working after the cutover."
+pattern = '''\b[\w-]+(\.[\w-]+)*\.(databricks\.azure\.us|azuredatabricks\.net)\b'''
+
+[[rules]]
+id = "CODE-009"
+title = "Code connects to Azure SQL"
+severity = "review"
+stage = 4
+source = "code"
+effort_hours = 0.5
+effort_cap_hours = 24
+doc = "README.md#migration-approach"
+recommendation = "Review the connection. If the code writes to Azure SQL, Unity Catalog features can replace the write. This finding does not block the migration."
+pattern = '''(jdbc:sqlserver://|(?<!\.mysql)(?<!\.postgres)(?<!\.mariadb)\.database\.(usgovcloudapi\.net|windows\.net)\b|com\.microsoft\.sqlserver|format\(\s*["']sqlserver["'])'''
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Effort size labels for the total estimate. Placeholders: calibrate with real migrations.

@@ -430,6 +430,10 @@ def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) 
                         out.append(Finding("LIB-002", r.type, r.display_name, at, f"{path}: {value}"))
                     if value.startswith("dbfs:/") or "databricks_dbfs_file." in value:
                         out.append(Finding("LIB-001", r.type, r.display_name, at, f"{path}.{lib_key}: {value}"))
+            value = d.value("requirements")
+            if isinstance(value, str) and value.startswith(("dbfs:/", "/dbfs/")):
+                out.append(Finding("LIB-003", r.type, r.display_name, r.at(d.line_of("requirements")),
+                                   f"{path}.requirements: {value}"))
             value = d.value("python_file")
             if isinstance(value, str) and value.startswith("dbfs:/"):
                 out.append(Finding("LIB-001", r.type, r.display_name, r.at(d.line_of("python_file")),
@@ -560,6 +564,12 @@ def storage_root(url: str) -> str | None:
     return None
 
 
+def root_storage_account(url: str) -> bool:
+    """True for a path in the workspace root storage account, whose name starts with dbstorage."""
+    m = re.match(r"^(abfss?|wasbs?)://[^@/]+@([^./]+)\.", url)
+    return bool(m and m.group(2).lower().startswith("dbstorage"))
+
+
 def human_bytes(n: int | None) -> str:
     if n is None:
         return ""
@@ -579,7 +589,7 @@ def analyze_inventory(sections: dict, manifests: list[dict], export_present: boo
 
     for m in mounts:
         root = storage_root(m["source"])
-        if root:
+        if root and not root_storage_account(m["source"]):
             ext_locations[root]["mounts"].add(m["mount_point"])
         out.append(Finding("MNT-002", "mount", m["mount_point"], "mounts.json", m["source"]))
 
@@ -604,7 +614,11 @@ def analyze_inventory(sections: dict, manifests: list[dict], export_present: boo
         elif provider and provider != "delta":
             out.append(Finding("TBL-003", "table", name, "tables.json", f"provider {provider}"))
         if loc and kind in ("mount", "cloud"):
-            root = storage_root(resolve_mount(loc, mounts) if kind == "mount" else loc)
+            resolved = resolve_mount(loc, mounts) if kind == "mount" else loc
+            if root_storage_account(resolved):
+                out.append(Finding("TBL-007", "table", name, "tables.json", resolved + (f" ({size})" if size else "")))
+                continue  # the workspace root storage account cannot be an external location
+            root = storage_root(resolved)
             if root:
                 ext_locations[root]["tables"] += 1
                 ext_locations[root]["size_bytes"] += t.get("size_bytes") or 0

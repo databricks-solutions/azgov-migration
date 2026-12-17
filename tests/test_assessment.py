@@ -699,3 +699,49 @@ def test_inventory_and_export_report_a_scope_once(tmp_path, inventory_dir):
     assert len(kv) == 1 and kv[0]["object_type"] == "databricks_secret_scope"
     assert "https://kv-legacy.vault.usgovcloudapi.net/" in kv[0]["detail"]
     assert not findings(rows, "SEC-004")  # the inventory shows the backends
+
+
+def test_tables_in_the_workspace_root_storage_account(tmp_path):
+    inventory = tmp_path / "inventory"
+    inventory.mkdir()
+    (inventory / "mounts.json").write_text(json.dumps({"section": "mounts", "status": "ok", "mounts": [
+        {"mount_point": "/mnt/root", "source": "abfss://root@dbstoragexyz789.dfs.core.usgovcloudapi.net/"}]}))
+    (inventory / "tables.json").write_text(json.dumps({"section": "tables", "status": "ok", "databases": ["db"],
+                                                       "functions": [], "tables": [
+        {"database": "db", "table": "direct", "type": "EXTERNAL", "provider": "delta",
+         "location": "abfss://data@dbstorageabc123.dfs.core.usgovcloudapi.net/direct"},
+        {"database": "db", "table": "on_mount", "type": "EXTERNAL", "provider": "delta", "location": "dbfs:/mnt/root/t"},
+        {"database": "db", "table": "lake", "type": "EXTERNAL", "provider": "delta",
+         "location": "abfss://lake@acct.dfs.core.usgovcloudapi.net/lake"},
+    ]}))
+    out, rows = run_assess(tmp_path, "--inventory-dir", str(inventory))
+    assert sorted((r["object_name"], r["detail"]) for r in rows if r["rule_id"] == "TBL-007") == [
+        ("db.direct", "abfss://data@dbstorageabc123.dfs.core.usgovcloudapi.net/direct"),
+        ("db.on_mount", "abfss://root@dbstoragexyz789.dfs.core.usgovcloudapi.net/t"),
+    ]
+    # The workspace root storage account cannot be an external location.
+    with open(out / "external_locations.csv") as f:
+        assert [r["storage_root"] for r in csv.DictReader(f)] == ["abfss://lake@acct.dfs.core.usgovcloudapi.net/"]
+
+
+def test_requirements_files_hostnames_and_azure_sql(tmp_path):
+    export = write_export(tmp_path, r"""resource "databricks_cluster" "c" {
+  cluster_name       = "c"
+  spark_version      = "15.4.x-scala2.12"
+  node_type_id       = "Standard_E8ds_v6"
+  data_security_mode = "SINGLE_USER"
+  library {
+    requirements = "dbfs:/FileStore/requirements.txt"
+  }
+}
+""")
+    notebook = export / "notebooks" / "Shared" / "load.py"
+    notebook.parent.mkdir(parents=True)
+    notebook.write_text("host = 'adb-1234567890123456.7.databricks.azure.us'\n"
+                        "url = 'jdbc:sqlserver://sales.database.usgovcloudapi.net:1433;database=sales'\n"
+                        "# The metastore is Azure Database for MySQL, not Azure SQL:\n"
+                        "# nc -zv metastore.mysql.database.usgovcloudapi.net 3306\n")
+    _, rows = run_assess(tmp_path, "--export-dir", str(export))
+    assert findings(rows, "LIB-003") == [("main.tf:7", "library[0].requirements: dbfs:/FileStore/requirements.txt")]
+    assert findings(rows, "CODE-008") == [("notebooks/Shared/load.py:1", "1 lines: 1")]
+    assert findings(rows, "CODE-009") == [("notebooks/Shared/load.py:2", "1 lines: 2")]
