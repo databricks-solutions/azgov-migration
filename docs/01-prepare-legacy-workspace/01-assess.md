@@ -22,8 +22,8 @@ For where the assessment fits in the migration, see the [migration runbook](../r
 
 - Complete [Set up your environment](../03-migrate-workspace-assets/01-setup.md). The assessment uses the same
   machine, exporter, identity, and `legacy` profile as the migration.
-- Install Python 3.10 or above on that machine.
-- Make sure that you can create a cluster with Databricks Runtime 13.3 LTS or above in the legacy workspace.
+- Install Python 3.11 or later on that machine. The assessment uses only the Python standard library.
+- Make sure that you can create a cluster with Databricks Runtime 15.4 LTS or above in the legacy workspace.
 
 ## Choose how to run the assessment
 
@@ -53,7 +53,7 @@ Before you deploy the job, make sure that:
 - The Databricks CLI can deploy a bundle to the legacy workspace with the `legacy` profile.
 - If you collect grants, the identity for the migration can create a job cluster with table access control. The
   `grants` task runs on this cluster, and it writes its output to `assessment_root`.
-- The job clusters can reach GitHub and PyPI. If they cannot, set the `exporter_source` and `hcl2_package` variables.
+- The job clusters can reach GitHub. If they cannot, set the `exporter_source` variable.
 
 1. Deploy the bundle from the root of your copy of this repository. The bundle does not set a workspace host, so the
    profile selects the workspace:
@@ -83,8 +83,8 @@ Before you deploy the job, make sure that:
    databricks bundle destroy -t legacy -p legacy
    ```
 
-If the clusters can't reach GitHub or PyPI, set the `exporter_source` variable to a folder with the provider zip file
-and `SHA256SUMS` file for `linux_amd64`, and set `hcl2_package` to a package that the cluster can install.
+If the clusters cannot reach GitHub, set the `exporter_source` variable to a folder with the provider zip file and
+the `SHA256SUMS` file for `linux_amd64`.
 
 ## Assess many workspaces
 
@@ -188,10 +188,9 @@ databricks clusters list-node-types --profile new --output json > node-types-new
 
 ### Step 4: Run the assessment
 
-Run the commands from the root of your copy of this repository:
+Run the command from the root of your copy of this repository, with Python 3.11 or later:
 
 ```sh
-python3 -m pip install -r requirements.txt
 python3 src/azgov_migration/assess.py \
   --export-dir export \
   --inventory-dir inventory \

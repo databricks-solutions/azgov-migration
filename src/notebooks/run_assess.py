@@ -8,7 +8,6 @@
 
 # COMMAND ----------
 
-import importlib.util
 import json
 import os
 import sys
@@ -39,10 +38,9 @@ def main(dbutils):
     root = p["assessment_root"].rstrip("/")
 
     here = bundle_dir(dbutils)
-    spec = importlib.util.spec_from_file_location("assess", os.path.join(here, "azgov_migration", "assess.py"))
-    assess = importlib.util.module_from_spec(spec)
-    sys.modules["assess"] = assess
-    spec.loader.exec_module(assess)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from azgov_migration import assess
 
     local = tempfile.mkdtemp(prefix="assess-")
     args = ["--rules", os.path.join(here, "azgov_migration", "rules.toml"), "--out", os.path.join(local, "report")]

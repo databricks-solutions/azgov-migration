@@ -6,9 +6,9 @@ A deterministic assessment of a legacy workspace. See
 | File | Purpose |
 |---|---|
 | `notebooks/inventory_notebook.py` | Databricks notebook (Databricks Runtime 13.3 LTS or above) that collects what the exporter doesn't export. |
-| `azgov_migration/assess.py` | Applies the rules to the exporter output and the inventory, and writes the report. Needs Python 3.10 or above. |
+| `azgov_migration/assess.py` | Applies the rules to the exporter output and the inventory, and writes the report. Needs Python 3.11 or later, and only the standard library. |
+| `azgov_migration/hcl.py` | Reads the Terraform code that the exporter writes. |
 | `azgov_migration/rules.toml` | Rules, severities, effort weights, code patterns, and supported node types. |
-| `../requirements.txt` | Pinned dependencies for `assess.py`. |
 | `../databricks.yml`, `../resources/`, `notebooks/` | Bundle that runs the assessment as a job in a legacy workspace (target `legacy`). |
 | `azgov_migration/run_assessments.py` | Deploys and runs the bundle in each workspace in a CSV file, and downloads the reports. |
 | `azgov_migration/aggregate.py` | Combines the reports of many workspaces into one portfolio report. |
@@ -23,9 +23,10 @@ the rules, increase `version` in `rules.toml`, because the report shows it.
 
 ## Run the tests
 
-Run the commands from the root of the repository:
+Run the tests from the root of the repository, with Python 3.11 or later and `pytest`:
 
 ```sh
-python3 -m pip install -r requirements.txt pytest
-python3 -m pytest tests
+uv run --with pytest pytest
 ```
+
+Or install `pytest`, and run `python3 -m pytest`.

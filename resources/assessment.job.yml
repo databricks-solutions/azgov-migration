@@ -84,8 +84,3 @@ resources:
           job_cluster_key: main
           notebook_task:
             notebook_path: ../src/notebooks/run_assess.py
-          libraries:
-            - pypi:
-                package: ${var.hcl2_package}
-            - pypi:
-                package: tomli==2.2.1

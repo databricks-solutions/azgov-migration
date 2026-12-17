@@ -19,7 +19,7 @@ ROOT = HERE.parent  # the root of the repository
 PKG = ROOT / "src" / "azgov_migration"
 NOTEBOOKS = ROOT / "src" / "notebooks"
 EXPORT = HERE / "fixtures" / "legacy_export"
-sys.path.insert(0, str(PKG))
+sys.path.insert(0, str(ROOT / "src"))
 
 
 def load_module(name, path):
@@ -32,9 +32,7 @@ def load_module(name, path):
 
 run_exporter = load_module("run_exporter", NOTEBOOKS / "run_exporter.py")
 run_assess = load_module("run_assess", NOTEBOOKS / "run_assess.py")
-aggregate = load_module("aggregate", PKG / "aggregate.py")
-run_assessments = load_module("run_assessments", PKG / "run_assessments.py")
-assess = load_module("assess", PKG / "assess.py")
+from azgov_migration import aggregate, assess, run_assessments  # noqa: E402
 
 
 class LocalDbutils:
@@ -146,9 +144,7 @@ def test_run_assess(tmp_path):
     # The bundle deploys src/azgov_migration next to src/notebooks. Point the notebook path at a copy of that layout.
     files = tmp_path / "Workspace" / "Users" / "sp" / "files"
     (files / "src" / "notebooks").mkdir(parents=True)
-    (files / "src" / "azgov_migration").mkdir()
-    shutil.copy2(PKG / "assess.py", files / "src" / "azgov_migration")
-    shutil.copy2(PKG / "rules.toml", files / "src" / "azgov_migration")
+    shutil.copytree(PKG, files / "src" / "azgov_migration", ignore=shutil.ignore_patterns("__pycache__"))
     dbutils = LocalDbutils(dbfs, {"assessment_root": "dbfs:/assessment", "workspace_name": "finance"},
                            notebook_path="/Users/sp/files/src/notebooks/run_assess")
     original = run_assess.bundle_dir
