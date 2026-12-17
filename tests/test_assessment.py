@@ -621,3 +621,81 @@ resource "databricks_cluster_policy" "regex" {
     assert "LEGACY_.* matches legacy access modes" in access5[1][1]
     # The policy that forbids the modes gives no finding.
     assert not [r for r in rows if r["object_name"] == "forbidden"]
+
+
+SECRETS_EXPORT = r"""resource "databricks_job" "bundle_job" {
+  name = "bundle job"
+  deployment {
+    kind               = "BUNDLE"
+    metadata_file_path = "/Workspace/Users/someone/.bundle/app/dev/state/metadata.json"
+  }
+}
+resource "databricks_secret_scope" "kv_scope" {
+  name = "kv"
+}
+resource "databricks_secret" "kv_api_key" {
+  key          = "api-key"
+  string_value = var.string_value_kv_api_key
+  scope        = databricks_secret_scope.kv_scope.id
+}
+resource "databricks_secret_acl" "kv_readers" {
+  principal  = "readers"
+  permission = "READ"
+  scope      = databricks_secret_scope.kv_scope.name
+}
+resource "databricks_secret_scope" "empty" {
+  name = "empty"
+}
+resource "databricks_secret_scope" "meta" {
+  name = "meta"
+  keyvault_metadata {
+    dns_name    = "https://meta.vault.usgovcloudapi.net/"
+    resource_id = "<resource-id>"
+  }
+}
+variable "string_value_kv_api_key" {
+  description = ""
+}
+variable "with_default" {
+  default = "x"
+}
+"""
+
+
+def test_bundle_jobs_and_secret_scopes(tmp_path):
+    export = write_export(tmp_path, SECRETS_EXPORT)
+    (export / "legacy-secret-scopes.json").write_text(json.dumps([
+        {"name": "kv", "backend_type": "AZURE_KEYVAULT",
+         "keyvault_metadata": {"dns_name": "https://kv.vault.usgovcloudapi.net/", "resource_id": "<resource-id>"}},
+        {"name": "empty", "backend_type": "DATABRICKS"},
+    ]))
+    out, rows = run_assess(tmp_path, "--export-dir", str(export))
+    assert findings(rows, "JOB-006") == [
+        ("main.tf:4", "deployment.kind = BUNDLE, metadata_file_path = /Workspace/Users/someone/.bundle/app/dev/state/metadata.json")]
+    sec2 = {r["object_name"]: (r["location"], r["detail"]) for r in rows if r["rule_id"] == "SEC-002"}
+    assert set(sec2) == {"kv", "meta"}
+    assert sec2["kv"][0] == "main.tf:8"
+    assert "https://kv.vault.usgovcloudapi.net/" in sec2["kv"][1]
+    assert "databricks_secret_acl.kv_readers, 1 databricks_secret blocks" in sec2["kv"][1]
+    assert sec2["meta"] == ("main.tf:24", "The export has a keyvault_metadata block.")
+    assert not findings(rows, "SEC-004")  # the scope list shows the backend of each scope
+    assert findings(rows, "SEC-003") == [
+        ("main.tf:31", "var.string_value_kv_api_key has no default value, so the apply needs a value.")]
+    # The scope list is an input of the report.
+    summary = json.loads((out / "summary.json").read_text())
+    (export / "legacy-secret-scopes.json").unlink()
+    out, rows = run_assess(tmp_path / "without", "--export-dir", str(export))
+    assert json.loads((out / "summary.json").read_text())["input_digest"] != summary["input_digest"]
+    # Without a scope list or an inventory, a scope with no secrets can be Azure Key Vault-backed.
+    assert [r["object_name"] for r in rows if r["rule_id"] == "SEC-004"] == ["empty"]
+    assert [r["object_name"] for r in rows if r["rule_id"] == "SEC-002"] == ["meta"]
+
+
+def test_inventory_and_export_report_a_scope_once(tmp_path, inventory_dir):
+    # The inventory fakes have the Azure Key Vault-backed scope kv. The export also has it.
+    export = write_export(tmp_path, SECRETS_EXPORT)
+    _, rows = run_assess(tmp_path, "--export-dir", str(export), "--inventory-dir", str(inventory_dir))
+    kv = [r for r in rows if r["rule_id"] == "SEC-002" and r["object_name"] == "kv"]
+    assert len(kv) == 1 and kv[0]["object_type"] == "databricks_secret_scope"
+    assert "https://kv-legacy.vault.usgovcloudapi.net/" in kv[0]["detail"]
+    assert not findings(rows, "SEC-004")  # the inventory shows the backends

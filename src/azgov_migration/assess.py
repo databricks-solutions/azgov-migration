@@ -46,6 +46,8 @@ LEGACY_ACCESS_MODES = {"NONE", "LEGACY_TABLE_ACL", "LEGACY_PASSTHROUGH", "LEGACY
 UC_ACCESS_MODES = {"USER_ISOLATION", "SINGLE_USER", "DATA_SECURITY_MODE_AUTO", "DATA_SECURITY_MODE_STANDARD",
                    "DATA_SECURITY_MODE_DEDICATED"}
 POLICY_KEYS = ("definition", "policy_family_definition_overrides")
+SCOPE_LIST = "legacy-secret-scopes.json"  # the output of databricks secrets list-scopes, saved with the export
+EXPORT_ALSO = {"SEC-002"}  # inventory rules that the export can also check
 LEGACY_SPARK_CONF = ("spark.databricks.passthrough.enabled", "spark.databricks.acl.dfAclsEnabled",
                      "spark.databricks.repl.allowedLanguages")
 DIRECT_STORAGE_CONF = re.compile(r"^(spark\.hadoop\.)?fs\.azure\.(account|sas)")
@@ -161,6 +163,75 @@ def load_export(export_dir: Path) -> list[Resource]:
             if b.kind == "resource" and len(b.labels) == 2:
                 resources.append(Resource(b.labels[0], b.labels[1], b, tf.name, b.line))
     return resources
+
+
+def load_variables(export_dir: Path) -> list[hcl.Block]:
+    return [b for tf in sorted(export_dir.glob("*.tf")) for b in hcl.parse_tf(tf, tf.name).children
+            if b.kind == "variable" and b.labels]
+
+
+def load_scope_list(export_dir: Path) -> list[dict] | None:
+    path = export_dir / SCOPE_LIST
+    if not path.exists():
+        return None
+    body = json.loads(hcl.read_text(path))
+    scopes = body.get("scopes", []) if isinstance(body, dict) else body
+    return [s for s in scopes if isinstance(s, dict)]
+
+
+def analyze_secrets(resources: list[Resource], variables: list[hcl.Block], scope_list: list[dict] | None,
+                    sections: dict) -> list[Finding]:
+    """Azure Key Vault-backed scopes (SEC-002, SEC-004) and secret variables that need a value (SEC-003)."""
+    out: list[Finding] = []
+    scopes = [r for r in resources if r.type == "databricks_secret_scope"]
+    names = {r.name for r in scopes}
+    secrets_of, refs_of, used = Counter(), defaultdict(list), set()
+    for r in resources:
+        m = re.match(r"^\$\{databricks_secret_scope\.([\w-]+)\.", str(r.get("scope", "")))
+        if m and m.group(1) in names:
+            if r.type == "databricks_secret":
+                secrets_of[m.group(1)] += 1
+            else:
+                refs_of[m.group(1)].append(r.address)
+        if r.type == "databricks_secret":
+            for key in ("string_value", "binary_value"):
+                v = re.match(r"^var\.([\w-]+)$", r.block.raw(key) or "")
+                if v:
+                    used.add(v.group(1))
+
+    # The backend of each scope comes from the scope list or from the inventory.
+    key_vault = {}
+    for s in scope_list or []:
+        if s.get("backend_type") == "AZURE_KEYVAULT":
+            key_vault[s.get("name")] = (s.get("keyvault_metadata") or {}).get("dns_name") or ""
+    inventory = sections.get("secrets", {})
+    if inventory.get("status") == "ok":
+        for s in inventory.get("scopes", []):
+            if s.get("backend_type") == "AZURE_KEYVAULT":
+                key_vault.setdefault(s.get("name"), s.get("keyvault_dns_name") or "")
+    backend_known = scope_list is not None or inventory.get("status") == "ok"
+
+    for r in scopes:
+        name = r.display_name
+        parts = ([short(refs_of[r.name])] if refs_of[r.name] else []) + (
+            [f"{secrets_of[r.name]} databricks_secret blocks"] if secrets_of[r.name] else [])
+        refers = f" Blocks that refer to it: {', '.join(parts)}." if parts else ""
+        if r.block.has("keyvault_metadata"):
+            out.append(Finding("SEC-002", r.type, name, r.location, "The export has a keyvault_metadata block." + refers))
+        elif name in key_vault:
+            out.append(Finding("SEC-002", r.type, name, r.location,
+                               f"Azure Key Vault-backed in the legacy workspace (Key Vault {key_vault[name] or 'unknown'}). "
+                               "The export has it as a Databricks-backed scope without secrets." + refers))
+        elif not backend_known and not secrets_of[r.name]:
+            out.append(Finding("SEC-004", r.type, name, r.location,
+                               f"No secrets in the export, and no {SCOPE_LIST} or inventory shows the backend."))
+
+    for v in variables:
+        name = v.labels[0]
+        if name in used and "default" not in v.attrs:
+            out.append(Finding("SEC-003", "variable", name, f"{v.file}:{v.line}",
+                               f"var.{name} has no default value, so the apply needs a value."))
+    return out
 
 
 def check_cluster_spec(rules: Rules, r: Resource, spec: hcl.Block, out: list[Finding]):
@@ -383,6 +454,11 @@ def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) 
                 block = b.block(trigger)
                 if block is not None and block.value("pause_status") != "PAUSED":
                     out.append(Finding("JOB-002", r.type, r.display_name, r.at(block.line), trigger))
+            deployment = b.block("deployment")
+            if deployment is not None and deployment.value("kind") == "BUNDLE":
+                out.append(Finding("JOB-006", r.type, r.display_name, r.at(deployment.line_of("kind")),
+                                   f"deployment.kind = BUNDLE, metadata_file_path = "
+                                   f"{deployment.value('metadata_file_path') or ''}"))
             run_as = b.block("run_as")
             if run_as is not None and run_as.value("service_principal_name"):
                 out.append(Finding("JOB-003", r.type, r.display_name, r.at(run_as.line_of("service_principal_name")),
@@ -664,7 +740,7 @@ def table_outputs(rules: Rules, findings: list[Finding], counts: Counter, effort
                              "doc_url": rules.doc_url(f.rule_id)})
     rule_rows = [{**base, "rule_id": rule_id, "title": r["title"], "severity": r["severity"], "stage": r["stage"],
                   "findings": counts.get(rule_id, 0), "effort_hours": effort.get(rule_id, 0.0),
-                  "assessed": r["source"] in assessed}
+                  "assessed": r["source"] in assessed or (rule_id in EXPORT_ALSO and "export" in assessed)}
                  for rule_id, r in sorted(rules.by_id.items())]
     resource_rows = [{**base, "resource_type": r.type, "address": r.address, "file": r.file, "line": r.line}
                      for r in sorted(resources, key=lambda x: (x.file, x.line))]
@@ -836,6 +912,13 @@ def run(args) -> dict:
     if args.export_dir:
         resources = load_export(args.export_dir)
         findings += analyze_export(rules, resources, suppress)
+        scope_list = load_scope_list(args.export_dir)
+        findings += analyze_secrets(resources, load_variables(args.export_dir), scope_list, sections)
+        if scope_list is not None:
+            digest_files.append(args.export_dir / SCOPE_LIST)
+        elif sections.get("secrets", {}).get("status") != "ok":
+            limitations.append(f"Azure Key Vault-backed secret scopes were not checked (SEC-002): the export has no "
+                               f"{SCOPE_LIST}, and there is no inventory. Scopes with no secrets are SEC-004.")
         exclude = re.compile(args.exclude_code_paths) if args.exclude_code_paths else None
         code_findings, n_code_files = scan_code(rules, args.export_dir, exclude)
         findings += code_findings
@@ -857,7 +940,8 @@ def run(args) -> dict:
 
     if sections:
         inv_findings, locations = analyze_inventory(sections, manifests, bool(args.export_dir))
-        findings += inv_findings
+        exported = {f.object_name for f in findings if f.rule_id == "SEC-002"}  # the export already reports these
+        findings += [f for f in inv_findings if not (f.rule_id == "SEC-002" and f.object_name in exported)]
         ok = {n: s for n, s in sections.items() if s.get("status") == "ok"}
         tables = ok.get("tables", {}).get("tables", [])
         if "tables" in ok:

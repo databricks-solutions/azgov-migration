@@ -204,6 +204,10 @@ python3 src/azgov_migration/assess.py \
 
 You can pass only `--export-dir` or only `--inventory-dir`. The report then lists what wasn't assessed.
 
+If the export directory has `legacy-secret-scopes.json` (see
+[Save the secret scope list](../03-migrate-workspace-assets/02-export.md#save-the-secret-scope-list)), `assess.py`
+uses it to find the Azure Key Vault-backed secret scopes in the export.
+
 ## Read the report
 
 The `assessment-report` directory contains:
