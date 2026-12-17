@@ -41,6 +41,6 @@ The skill looks for `src/azgov_migration/assess.py` next to the skill and in the
 
 ## Requirements
 
-- Python 3.11 or later. The tools use only the Python standard library.
+- uv, or Python 3.11 or later. The tools use only the Python standard library.
 - Access to the new workspace: a Databricks CLI profile, or a notebook or Genie Code in the new workspace. Or saved
   lists of the runtime versions and the node types of the new workspace.

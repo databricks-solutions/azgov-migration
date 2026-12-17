@@ -92,6 +92,9 @@ Recommend a version only after a test from a legacy workspace to a new workspace
   The scripts in `scripts/` get their values from the variables of the bundle, so they do not read options.
 - Download only from official release sources, and verify the checksum of each download.
 - The Python code in `src/` uses only the Python standard library, and it runs on Python 3.11 or later.
+- A Python tool that users run on their computer starts with inline script metadata (`# /// script`), with
+  `requires-python = ">=3.11"` and `dependencies = []`. Then `uv run <file>` runs it with no package index. In the
+  docs, run the tools with `uv run`.
 - When you change a rule in `rules.toml`, increase its `version`, because the report shows it.
 - Do not put credentials in scripts. Get authentication from Databricks configuration profiles.
 - Pin versions. Keep the default values in scripts the same as the values in the docs.
