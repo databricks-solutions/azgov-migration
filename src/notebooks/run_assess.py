@@ -16,7 +16,7 @@ import tempfile
 
 
 def bundle_dir(dbutils):
-    """Return the local path of the folder that contains assess.py (the parent of this notebook's folder)."""
+    """Return the local path of the src folder of the bundle (the parent of the folder of this notebook)."""
     ctx = dbutils.notebook.entry_point.getDbutils().notebook().getContext()
     notebook_path = ctx.notebookPath().get()
     return os.path.dirname(os.path.dirname("/Workspace" + notebook_path))
@@ -39,13 +39,13 @@ def main(dbutils):
     root = p["assessment_root"].rstrip("/")
 
     here = bundle_dir(dbutils)
-    spec = importlib.util.spec_from_file_location("assess", os.path.join(here, "assess.py"))
+    spec = importlib.util.spec_from_file_location("assess", os.path.join(here, "azgov_migration", "assess.py"))
     assess = importlib.util.module_from_spec(spec)
     sys.modules["assess"] = assess
     spec.loader.exec_module(assess)
 
     local = tempfile.mkdtemp(prefix="assess-")
-    args = ["--rules", os.path.join(here, "rules.toml"), "--out", os.path.join(local, "report")]
+    args = ["--rules", os.path.join(here, "azgov_migration", "rules.toml"), "--out", os.path.join(local, "report")]
     for name, flag in (("export", "--export-dir"), ("inventory", "--inventory-dir")):
         if exists(dbutils, f"{root}/{name}"):
             dbutils.fs.cp(f"{root}/{name}", f"file:{local}/{name}", True)

@@ -1,7 +1,7 @@
-# Bundle that runs the legacy workspace assessment as a job.
+# The bundle of the migration tooling. Run the commands from the root of the repository.
 #
-# The target sets no workspace host. Select the workspace with a profile, so that the same bundle deploys to any
-# number of legacy workspaces:
+# Target legacy: the assessment job for a legacy workspace. The target sets no workspace host. Select the workspace
+# with a profile, so that the same bundle deploys to any number of legacy workspaces:
 #
 #   databricks bundle deploy -t legacy -p <profile>
 #   databricks bundle run assessment -t legacy -p <profile>
@@ -10,15 +10,10 @@
 # See docs/01-prepare-legacy-workspace/01-assess.md.
 
 bundle:
-  name: azgov-migration-assessment
+  name: azgov-migration
 
 include:
   - resources/*.yml
-
-sync:
-  exclude:
-    - tests/
-    - "**/__pycache__/"
 
 variables:
   assessment_root:
@@ -43,3 +38,7 @@ variables:
 targets:
   legacy:
     default: true
+    sync:
+      # Upload only the code that the assessment job runs.
+      paths:
+        - ./src

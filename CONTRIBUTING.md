@@ -32,6 +32,10 @@ The repository is public. Everything that you commit is published.
 | `docs/<NN>-<stage>/` | The guide for one migration stage. `<NN>` is the stage number in the README, for example `docs/03-migrate-workspace-assets/` for stage 3. |
 | `docs/<NN>-<stage>/<NN>-<step>.md` | One page for each step of the stage, with numbers in the order that the reader does the steps, for example `01-setup.md`. |
 | `examples/<NN>-<stage>/` | Example code for the same stage. Use the same folder name as in `docs/`. |
+| `src/azgov_migration/` | The Python package of the tools, such as the assessment. |
+| `src/notebooks/` | The notebooks that the bundle runs as jobs. |
+| `databricks.yml`, `resources/` | The bundle. One target for each place that it deploys to, for example `legacy`. |
+| `tests/` | The tests of the code in `src/`. |
 | `AGENTS.md` | Instructions for AI agents that use the repository. Keep it short: Genie Code reads it into each chat. |
 | `CLAUDE.md` | Imports `AGENTS.md` and this file for Claude Code. |
 | `.github/CODEOWNERS` | The required reviewers. |

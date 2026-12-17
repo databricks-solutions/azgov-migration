@@ -43,7 +43,7 @@ resources:
         - task_key: inventory
           job_cluster_key: main
           notebook_task:
-            notebook_path: ../inventory_notebook.py
+            notebook_path: ../src/notebooks/inventory_notebook.py
             base_parameters:
               output_path: "{{job.parameters.assessment_root}}/inventory"
               sections: all
@@ -51,7 +51,7 @@ resources:
         - task_key: export
           job_cluster_key: main
           notebook_task:
-            notebook_path: ../jobs/run_exporter.py
+            notebook_path: ../src/notebooks/run_exporter.py
             base_parameters:
               output_path: "{{job.parameters.assessment_root}}/export"
               exporter_version: ${var.exporter_version}
@@ -70,7 +70,7 @@ resources:
             - task_key: inventory # runs after inventory, so its grants.json replaces the one that inventory wrote
           job_cluster_key: table_acl
           notebook_task:
-            notebook_path: ../inventory_notebook.py
+            notebook_path: ../src/notebooks/inventory_notebook.py
             base_parameters:
               output_path: "{{job.parameters.assessment_root}}/inventory"
               sections: grants
@@ -83,7 +83,7 @@ resources:
           run_if: NONE_FAILED # runs when grants is skipped, but not when a task failed
           job_cluster_key: main
           notebook_task:
-            notebook_path: ../jobs/run_assess.py
+            notebook_path: ../src/notebooks/run_assess.py
           libraries:
             - pypi:
                 package: ${var.hcl2_package}

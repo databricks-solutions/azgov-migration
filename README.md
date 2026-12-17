@@ -93,8 +93,9 @@ Guides are organized by migration stage. Guides for the other stages will be add
 
 **Examples**
 
-- [`assessment/`](examples/01-prepare-legacy-workspace/assessment/): The assessment of a legacy workspace: the
-  inventory notebook, `assess.py`, the rules, and a bundle that runs them as a job.
+- [`src/azgov_migration/`](src/azgov_migration/): The assessment of a legacy workspace: `assess.py` and the rules.
+  [`src/notebooks/`](src/notebooks/) has the inventory notebook, and [`databricks.yml`](databricks.yml) is a bundle
+  that runs them as a job.
 - [`install-exporter.sh`](examples/03-migrate-workspace-assets/install-exporter.sh): Installs a pinned exporter
   version and verifies its checksum.
 - [`node-type-mapping.example.json`](examples/03-migrate-workspace-assets/node-type-mapping.example.json): A starting

@@ -67,7 +67,7 @@ def main(dbutils):
         "exporter_source": "",
         "listing": "all,-settings,-wsconf",
         "services": "all,-settings,-wsconf",
-        "exclude_regex": "azgov-migration-assessment",
+        "exclude_regex": "azgov-migration",
         "extra_args": "",
     }
     for key, default in widgets.items():

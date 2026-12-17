@@ -11,3 +11,10 @@ setup-check/
 *.tfstate.backup
 terraform.tfvars
 .terraform/
+
+# Bundle state, runner work folders, reports, and Python caches
+.databricks/
+.assessment-runs/
+reports/
+assessment-report/
+__pycache__/

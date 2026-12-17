@@ -15,9 +15,11 @@ from types import SimpleNamespace
 import pytest
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = HERE.parent  # the root of the repository
+PKG = ROOT / "src" / "azgov_migration"
+NOTEBOOKS = ROOT / "src" / "notebooks"
 EXPORT = HERE / "fixtures" / "legacy_export"
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(PKG))
 
 
 def load_module(name, path):
@@ -28,11 +30,11 @@ def load_module(name, path):
     return module
 
 
-run_exporter = load_module("run_exporter", ROOT / "jobs" / "run_exporter.py")
-run_assess = load_module("run_assess", ROOT / "jobs" / "run_assess.py")
-aggregate = load_module("aggregate", ROOT / "aggregate.py")
-run_assessments = load_module("run_assessments", ROOT / "run_assessments.py")
-assess = load_module("assess", ROOT / "assess.py")
+run_exporter = load_module("run_exporter", NOTEBOOKS / "run_exporter.py")
+run_assess = load_module("run_assess", NOTEBOOKS / "run_assess.py")
+aggregate = load_module("aggregate", PKG / "aggregate.py")
+run_assessments = load_module("run_assessments", PKG / "run_assessments.py")
+assess = load_module("assess", PKG / "assess.py")
 
 
 class LocalDbutils:
@@ -128,7 +130,7 @@ def test_run_exporter(tmp_path, monkeypatch):
                              "DATABRICKS_TOKEN": "run-token", "DATABRICKS_AUTH_TYPE": "pat"}
     args = record["args"]
     assert "-noformat" in args and "-skip-interactive" in args and "-last-active-days=90" in args
-    assert "-listing=all,-settings,-wsconf" in args and "-excludeRegex=azgov-migration-assessment" in args
+    assert "-listing=all,-settings,-wsconf" in args and "-excludeRegex=azgov-migration" in args
 
 
 def test_run_exporter_rejects_a_bad_checksum(tmp_path):
@@ -141,15 +143,16 @@ def test_run_exporter_rejects_a_bad_checksum(tmp_path):
 def test_run_assess(tmp_path):
     dbfs = tmp_path / "dbfs"
     shutil.copytree(EXPORT, dbfs / "assessment" / "export")
-    # The bundle deploys assess.py next to the jobs folder. Point the notebook path at a copy of that layout.
+    # The bundle deploys src/azgov_migration next to src/notebooks. Point the notebook path at a copy of that layout.
     files = tmp_path / "Workspace" / "Users" / "sp" / "files"
-    (files / "jobs").mkdir(parents=True)
-    shutil.copy2(ROOT / "assess.py", files)
-    shutil.copy2(ROOT / "rules.toml", files)
+    (files / "src" / "notebooks").mkdir(parents=True)
+    (files / "src" / "azgov_migration").mkdir()
+    shutil.copy2(PKG / "assess.py", files / "src" / "azgov_migration")
+    shutil.copy2(PKG / "rules.toml", files / "src" / "azgov_migration")
     dbutils = LocalDbutils(dbfs, {"assessment_root": "dbfs:/assessment", "workspace_name": "finance"},
-                           notebook_path="/Users/sp/files/jobs/run_assess")
+                           notebook_path="/Users/sp/files/src/notebooks/run_assess")
     original = run_assess.bundle_dir
-    run_assess.bundle_dir = lambda d: str(files)
+    run_assess.bundle_dir = lambda d: str(files / "src")
     try:
         run_assess.main(dbutils)
     finally:
@@ -157,12 +160,12 @@ def test_run_assess(tmp_path):
     assert (dbfs / "assessment" / "report" / "report.md").exists()
     summary = json.loads(dbutils.exit_value)
     assert summary["workspace"] == "finance" and summary["findings_by_severity"]["blocker"] > 0
-    assert original(dbutils).endswith("/Workspace/Users/sp/files")
+    assert original(dbutils).endswith("/Workspace/Users/sp/files/src")
 
 
 def test_run_assess_needs_an_input(tmp_path):
     dbutils = LocalDbutils(tmp_path / "dbfs", {"assessment_root": "dbfs:/nothing"})
-    run_assess.bundle_dir = lambda d: str(ROOT)
+    run_assess.bundle_dir = lambda d: str(ROOT / "src")
     with pytest.raises(RuntimeError, match="Found neither"):
         run_assess.main(dbutils)
 
@@ -170,9 +173,9 @@ def test_run_assess_needs_an_input(tmp_path):
 def test_assess_skips_the_assessment_bundle_code(tmp_path):
     export = tmp_path / "export"
     shutil.copytree(EXPORT, export)
-    own = export / "notebooks" / "Users" / "sp" / ".bundle" / "azgov-migration-assessment" / "legacy" / "files"
+    own = export / "notebooks" / "Users" / "sp" / ".bundle" / "azgov-migration" / "legacy" / "files"
     own.mkdir(parents=True)
-    shutil.copy2(ROOT / "inventory_notebook.py", own)
+    shutil.copy2(NOTEBOOKS / "inventory_notebook.py", own)
     assert assess.main(["--export-dir", str(export), "--out", str(tmp_path / "r")]) == 0
     with open(tmp_path / "r" / "findings.csv") as f:
         assert not any(".bundle" in row["object_name"] for row in csv.DictReader(f))
