@@ -17,6 +17,8 @@ terraform.tfvars
 .assessment-runs/
 reports/
 assessment-report/
+out/
+lists/
 __pycache__/
 .venv/
 dist/

@@ -1,0 +1,9 @@
+# The schema of the assessment tables, for the target new.
+targets:
+  new:
+    resources:
+      schemas:
+        migration:
+          catalog_name: ${var.catalog}
+          name: ${var.schema}
+          comment: Assessment of the legacy workspaces for the migration to the new environment.

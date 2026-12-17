@@ -68,6 +68,7 @@ A workspace migration has five stages:
 | [Databricks Terraform provider resource exporter](https://registry.terraform.io/providers/databricks/databricks/latest/docs/guides/experimental-exporter) | Exporting legacy workspace assets (jobs, notebooks, clusters, permissions, and more) as Terraform code. Note that the exporter is experimental. |
 | [Terraform](https://developer.hashicorp.com/terraform/install) | Applying exported assets to the new workspace |
 | [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli) | Authenticating to Azure Government (`az cloud set --name AzureUSGovernment`) |
+| [Python](https://www.python.org/downloads/) 3.11 or later | Running the assessment (`src/azgov_migration/assess.py`). It uses only the Python standard library. |
 
 You will need admin access to both the legacy workspace you are migrating from and the new workspace you are migrating
 to.
@@ -94,14 +95,68 @@ Guides are organized by migration stage. Guides for the other stages will be add
 **Examples**
 
 - [`src/azgov_migration/`](src/azgov_migration/): The assessment of a legacy workspace: `assess.py` and the rules.
-  [`src/notebooks/`](src/notebooks/) has the inventory notebook, and [`databricks.yml`](databricks.yml) is a bundle
-  that runs them as a job.
+  [`src/notebooks/`](src/notebooks/) has the inventory notebook. [`databricks.yml`](databricks.yml) is the bundle:
+  see [The bundle](#the-bundle).
 - [`install-exporter.sh`](examples/03-migrate-workspace-assets/install-exporter.sh): Installs a pinned exporter
   version and verifies its checksum.
 - [`node-type-mapping.example.json`](examples/03-migrate-workspace-assets/node-type-mapping.example.json): A starting
   point for mapping legacy node types to node types that support virtual network encryption.
 - [`workspace-settings.example.tf`](examples/03-migrate-workspace-assets/workspace-settings.example.tf): Workspace
   settings to manage in code for the new workspace, instead of exporting them from the legacy workspace.
+
+## The bundle
+
+The bundle in [`databricks.yml`](databricks.yml) deploys the tools of this repository. Run the commands from the root
+of your copy of this repository. Select each workspace with a profile.
+
+| Target | Workspace | Deploys |
+|---|---|---|
+| `legacy` | A legacy workspace | The assessment job. See [Assess the legacy workspace](docs/01-prepare-legacy-workspace/01-assess.md). |
+| `new` | The new workspace | Tables and a dashboard of the assessment, on serverless compute. |
+
+To show the assessment of your exports in the new workspace:
+
+1. Export each legacy workspace into its own folder in `export/`. The script uses the exporter from
+   `install-exporter.sh`, and it saves the secret scope list:
+
+   ```sh
+   databricks bundle run export -t legacy -p legacy --var export_name=<name>
+   ```
+
+2. Save the runtime versions and the node types of the new workspace to `lists/`:
+
+   ```sh
+   databricks bundle run lists -t new -p new
+   ```
+
+3. Assess each export, with Python 3.11 or later. Write the output to `out/<name>/`:
+
+   ```sh
+   python3 src/azgov_migration/assess.py --export-dir export/<name> \
+     --new-node-types lists/node-types-new.json --new-spark-versions lists/spark-versions-new.json \
+     --workspace-name <name> --out out/<name>
+   ```
+
+4. Deploy the target `new`, and load the files into tables:
+
+   ```sh
+   databricks bundle deploy -t new -p new --var catalog=<catalog>
+   databricks bundle run load -t new -p new --var catalog=<catalog>
+   ```
+
+   The bundle uploads only the JSON Lines files from `out/`. It does not upload the exports.
+
+5. Open the `azgov-migration assessment` dashboard. In the target `new`, its name starts with `[dev <user>]`.
+
+The target `new` needs serverless compute, a catalog for the tables, and a SQL warehouse. The default warehouse is
+the warehouse with the name `Serverless Starter Warehouse`. To use a different warehouse, add
+`--var warehouse_id=<warehouse-id>`.
+
+The scripts `export` and `lists` need a POSIX shell. On Windows, use Git Bash or WSL, or run the commands of the
+scripts in [`databricks.yml`](databricks.yml) by hand.
+
+The CLI keeps a local deployment state for each target. If you deploy one target to two workspaces, the second deploy
+fails. For each other workspace, use a copy of the bundle folder or a new target.
 
 ## Getting help
 
