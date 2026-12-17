@@ -6,10 +6,11 @@ rules.toml, and writes report.md, findings.csv, external_locations.csv, and summ
 always produce the same output.
 
 Usage:
-  python3 assess.py --export-dir export --inventory-dir inventory --out assessment-report
+  python3 src/azgov_migration/assess.py --export-dir export --inventory-dir inventory --out assessment-report
 
 Readiness check on the modified export before the apply (exits with code 3 if blockers remain):
-  python3 assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker --out readiness
+  python3 src/azgov_migration/assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker \
+    --out readiness
 """
 
 from __future__ import annotations
@@ -692,8 +693,8 @@ def main(argv=None):
                         help="Output of `databricks clusters list-node-types --output json` for the new workspace")
     parser.add_argument("--rules", type=Path, default=here / "rules.toml", help="Rules file (default: rules.toml)")
     parser.add_argument("--workspace-name", help="Name for the report title")
-    parser.add_argument("--exclude-code-paths", default=r"(^|/)\.bundle/azgov-migration-assessment/",
-                        help="Regular expression for exported code paths to skip (default: the assessment bundle)")
+    parser.add_argument("--exclude-code-paths", default=r"(^|/)\.bundle/azgov-migration/",
+                        help="Regular expression for exported code paths to skip (default: the files of this bundle)")
     parser.add_argument("--out", type=Path, default=Path("assessment-report"), help="Output directory")
     parser.add_argument("--fail-on", choices=["blocker", "required", "review"],
                         help=f"Exit with code {GATE_FAILED} if there are findings of this severity or higher. Use it "

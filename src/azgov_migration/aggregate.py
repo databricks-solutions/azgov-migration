@@ -6,7 +6,7 @@ external_locations.csv). Writes portfolio.md, workspaces.csv, rules.csv, node_ty
 The same inputs always produce the same output.
 
 Usage:
-  python3 aggregate.py reports/finance-prod reports/hr-dev --out reports/portfolio
+  python3 src/azgov_migration/aggregate.py reports/finance-prod reports/hr-dev --out reports/portfolio
 """
 
 from __future__ import annotations

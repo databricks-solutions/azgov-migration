@@ -9,8 +9,8 @@ assessment combines two sources:
   table access control grants, DBFS mounts, DBFS root usage, job activity, secret scope backends, global init scripts,
   and MLflow objects.
 
-[`assess.py`](../../examples/01-prepare-legacy-workspace/assessment/assess.py) applies the rules in
-[`rules.toml`](../../examples/01-prepare-legacy-workspace/assessment/rules.toml) to both sources and writes a report.
+[`assess.py`](../../src/azgov_migration/assess.py) applies the rules in
+[`rules.toml`](../../src/azgov_migration/rules.toml) to both sources and writes a report.
 The assessment doesn't use AI: the same inputs and rules always produce the same report.
 
 The legacy environment doesn't offer Databricks SQL, Unity Catalog, or serverless compute, so the assessment uses only
@@ -55,15 +55,15 @@ Before you deploy the job, make sure that:
   `grants` task runs on this cluster, and it writes its output to `assessment_root`.
 - The job clusters can reach GitHub and PyPI. If they cannot, set the `exporter_source` and `hcl2_package` variables.
 
-1. Deploy the bundle. The bundle doesn't set a workspace host, so the profile selects the workspace:
+1. Deploy the bundle from the root of your copy of this repository. The bundle does not set a workspace host, so the
+   profile selects the workspace:
 
    ```sh
-   cd examples/01-prepare-legacy-workspace/assessment
    databricks bundle deploy -t legacy -p legacy
    ```
 
    To change a setting, add `--var`, for example `--var=node_type_id=Standard_DS4_v2`. See the variables in
-   [`databricks.yml`](../../examples/01-prepare-legacy-workspace/assessment/databricks.yml).
+   [`databricks.yml`](../../databricks.yml).
 
 2. Run the job. Set `collect_grants=true` if the workspace uses table access control:
 
@@ -88,14 +88,13 @@ and `SHA256SUMS` file for `linux_amd64`, and set `hcl2_package` to a package tha
 
 ## Assess many workspaces
 
-[`run_assessments.py`](../../examples/01-prepare-legacy-workspace/assessment/run_assessments.py) deploys and runs the
-job in each workspace in a CSV file, downloads each report, and combines them with
-[`aggregate.py`](../../examples/01-prepare-legacy-workspace/assessment/aggregate.py).
+[`run_assessments.py`](../../src/azgov_migration/run_assessments.py) deploys and runs the job in each workspace in a
+CSV file, downloads each report, and combines them with [`aggregate.py`](../../src/azgov_migration/aggregate.py).
 
 1. Create a profile for each workspace in `~/.databrickscfg`. Each profile authenticates as the identity for the
    migration in that workspace. See [Configure authentication](../03-migrate-workspace-assets/01-setup.md#configure-authentication).
 2. List the workspaces in a CSV file. Only `name` and `profile` are required. See
-   [`workspaces.example.csv`](../../examples/01-prepare-legacy-workspace/assessment/workspaces.example.csv):
+   [`workspaces.example.csv`](../../examples/01-prepare-legacy-workspace/workspaces.example.csv):
 
    ```text
    name,profile,assessment_root,collect_grants,node_type_id,spark_version
@@ -103,10 +102,10 @@ job in each workspace in a CSV file, downloads each report, and combines them wi
    hr-dev,legacy-hr-dev,,,Standard_DS4_v2,
    ```
 
-3. Run the assessments:
+3. Run the assessments from the root of your copy of this repository:
 
    ```sh
-   python3 run_assessments.py workspaces.csv --out reports --parallel 4 --destroy
+   python3 src/azgov_migration/run_assessments.py workspaces.csv --out reports --parallel 4 --destroy
    ```
 
    `--destroy` removes the job and the bundle files from each workspace after the run. Logs are in
@@ -122,7 +121,8 @@ The `reports` folder then contains a folder for each workspace and a `portfolio`
 | `node_types.csv` | Node types that don't support virtual network encryption, across workspaces. |
 | `shared_storage.csv` | Storage roots that more than one workspace uses. Migrate the workspaces that share storage together. |
 
-To combine reports that you already have, run `python3 aggregate.py reports/<name> ... --out reports/portfolio`.
+To combine reports that you already have, run
+`python3 src/azgov_migration/aggregate.py reports/<name> ... --out reports/portfolio`.
 
 > [!TIP]
 > `summary.json` contains the workspace name (or URL), counts, and effort estimates, but no names of tables,
@@ -146,7 +146,7 @@ DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settin
 
    ```sh
    databricks workspace import /Shared/azgov-migration/inventory \
-     --file examples/01-prepare-legacy-workspace/assessment/inventory_notebook.py \
+     --file src/notebooks/inventory_notebook.py \
      --language PYTHON --format SOURCE --profile legacy
    ```
 
@@ -188,15 +188,16 @@ databricks clusters list-node-types --profile new --output json > node-types-new
 
 ### Step 4: Run the assessment
 
+Run the commands from the root of your copy of this repository:
+
 ```sh
-cd examples/01-prepare-legacy-workspace/assessment
 python3 -m pip install -r requirements.txt
-python3 assess.py \
-  --export-dir ../../../export \
-  --inventory-dir ../../../inventory \
-  --new-node-types ../../../node-types-new.json \
+python3 src/azgov_migration/assess.py \
+  --export-dir export \
+  --inventory-dir inventory \
+  --new-node-types node-types-new.json \
   --workspace-name "<workspace name>" \
-  --out ../../../assessment-report
+  --out assessment-report
 ```
 
 You can pass only `--export-dir` or only `--inventory-dir`. The report then lists what wasn't assessed.

@@ -27,7 +27,8 @@ These terms are not proper nouns. Do not capitalize them in a sentence. Do not u
 | `docs/01-prepare-legacy-workspace/` | Stage 1: assess the legacy workspace. |
 | `docs/03-migrate-workspace-assets/` | Stage 3: set up, export, modify, and apply. Read the pages in their number order. |
 | `examples/<NN>-<stage>/` | Example code for the stage with the same number, for example `install-exporter.sh`. |
-| `examples/01-prepare-legacy-workspace/assessment/` | The assessment: an inventory notebook, `assess.py`, and the rules in `rules.toml`. |
+| `src/azgov_migration/` | The assessment: `assess.py` and the rules in `rules.toml`. The inventory notebook is in `src/notebooks/`. |
+| `databricks.yml`, `resources/` | The bundle. Its target `legacy` runs the assessment as a job in a legacy workspace. |
 
 ## Migration approach
 

@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = HERE.parent  # the root of the repository
+PKG = ROOT / "src" / "azgov_migration"
 FIXTURES = HERE / "fixtures"
 sys.path.insert(0, str(HERE))
 
@@ -22,8 +23,8 @@ def load_module(name, path):
     return module
 
 
-assess = load_module("assess", ROOT / "assess.py")
-inventory = load_module("inventory_notebook", ROOT / "inventory_notebook.py")
+assess = load_module("assess", PKG / "assess.py")
+inventory = load_module("inventory_notebook", ROOT / "src" / "notebooks" / "inventory_notebook.py")
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -271,16 +272,16 @@ def test_requires_an_input(tmp_path):
 
 
 def test_every_rule_is_documented():
-    rules = assess.Rules(ROOT / "rules.toml", None)
+    rules = assess.Rules(PKG / "rules.toml", None)
     for rule_id, rule in rules.by_id.items():
         assert rule["severity"] in assess.SEVERITY_ORDER, rule_id
         assert rule["stage"] in (1, 2, 3, 4, 5), rule_id
         assert rule["doc"].startswith(("docs/", "README.md")), rule_id
-        assert (ROOT.parents[2] / rule["doc"].split("#")[0]).exists(), rule_id
+        assert (ROOT / rule["doc"].split("#")[0]).exists(), rule_id
 
 
 def test_supported_node_type_patterns():
-    rules = assess.Rules(ROOT / "rules.toml", None)
+    rules = assess.Rules(PKG / "rules.toml", None)
     for ok in ("Standard_D4ds_v5", "Standard_E8s_v4", "Standard_E16-4ds_v5", "Standard_E8ds_v6", "Standard_F8as_v6",
                "Standard_L8s_v3", "Standard_M128s_v2", "Standard_D8as_v5"):
         assert rules.node_type_supported(ok), ok

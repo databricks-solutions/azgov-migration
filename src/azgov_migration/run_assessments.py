@@ -11,7 +11,7 @@ Only name and profile are required. Each profile in ~/.databrickscfg must authen
 migration in that workspace. Empty values use the bundle defaults.
 
 Usage:
-  python3 run_assessments.py workspaces.csv --out reports [--parallel 4] [--destroy]
+  python3 src/azgov_migration/run_assessments.py workspaces.csv --out reports [--parallel 4] [--destroy]
 """
 
 from __future__ import annotations
@@ -25,8 +25,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]  # the root of the repository, with databricks.yml
 DEFAULT_ROOT = "dbfs:/FileStore/azgov-migration/assessment"
-BUNDLE_FILES = ["databricks.yml", "resources", "jobs", "inventory_notebook.py", "assess.py", "rules.toml"]
+BUNDLE_FILES = ["databricks.yml", "resources", "src"]
 
 
 def read_workspaces(path: Path) -> list[dict]:
@@ -56,7 +57,7 @@ def assess_workspace(ws: dict, work_dir: Path, out_dir: Path, destroy: bool, cli
     bundle = work_dir / name / "bundle"
     bundle.mkdir(parents=True, exist_ok=True)
     for item in BUNDLE_FILES:
-        src, dst = HERE / item, bundle / item
+        src, dst = REPO / item, bundle / item
         if src.is_dir():
             shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
         else:
