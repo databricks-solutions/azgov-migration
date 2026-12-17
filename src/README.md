@@ -17,6 +17,9 @@ A deterministic assessment of a legacy workspace. See
 | `../examples/01-prepare-legacy-workspace/workspaces.example.csv` | Example input for `run_assessments.py`. |
 | `../tests/` | Tests with a sample export and fakes for the notebook. |
 
+Run the tools with uv, for example `uv run src/azgov_migration/assess.py --help`. Each tool starts with inline script
+metadata, so uv uses Python 3.11 or later and needs no package index. Without uv, use `python3` instead of `uv run`.
+
 ## Change the rules
 
 Each rule in `rules.toml` has an ID, a severity, a stage, an effort weight, and a link to guidance. Code rules

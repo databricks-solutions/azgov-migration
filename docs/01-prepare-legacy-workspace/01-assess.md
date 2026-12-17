@@ -24,7 +24,10 @@ For where the assessment fits in the migration, see the [migration runbook](../r
 
 - Complete [Set up your environment](../03-migrate-workspace-assets/01-setup.md). The assessment uses the same
   machine, exporter, identity, and `legacy` profile as the migration.
-- Install Python 3.11 or later on that machine. The assessment uses only the Python standard library.
+- Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on that machine. The tools of this
+  repository use only the Python standard library, so uv does not need access to PyPI. If the machine does not
+  have Python 3.11 or later, uv downloads it from GitHub.
+- If you cannot install uv, install Python 3.11 or later, and use `python3` instead of `uv run` in the commands.
 - Make sure that you can create a cluster with Databricks Runtime 13.3 LTS or above in the legacy workspace.
 
 ## Choose how to run the assessment
@@ -162,10 +165,10 @@ The `lists` script of the bundle saves the same lists to `lists/`: `databricks b
 
 ### Step 4: Run the assessment
 
-Run the command from the root of your copy of this repository, with Python 3.11 or later:
+Run the command from the root of your copy of this repository:
 
 ```sh
-python3 src/azgov_migration/assess.py \
+uv run src/azgov_migration/assess.py \
   --export-dir export/<name> \
   --inventory-dir inventory \
   --new-node-types node-types-new.json \
@@ -200,7 +203,7 @@ reports.
 3. Run the assessments from the root of your copy of this repository:
 
    ```sh
-   python3 src/azgov_migration/run_assessments.py workspaces.csv --out reports --parallel 4 --destroy
+   uv run src/azgov_migration/run_assessments.py workspaces.csv --out reports --parallel 4 --destroy
    ```
 
    - `--destroy` removes the job and the bundle files from each workspace after the run.
@@ -223,7 +226,7 @@ The `reports` folder then contains a folder for each workspace and a `portfolio`
 | `shared_storage.csv` | Storage roots that more than one workspace uses. Migrate the workspaces that share storage together. |
 
 To combine reports that you already have, run
-`python3 src/azgov_migration/aggregate.py reports/<name> ... --out reports/portfolio`.
+`uv run src/azgov_migration/aggregate.py reports/<name> ... --out reports/portfolio`.
 
 > [!TIP]
 > `summary.json` contains the workspace name (or URL), counts, and effort estimates, but no names of tables,
@@ -271,8 +274,8 @@ report in both cases.
 
 | When | Command | Checks |
 |---|---|---|
-| After the stage 1 fixes in the legacy workspace ([runbook](../runbook.md#stage-1-prepare-the-legacy-workspace) step 1.6) | `python3 assess.py --export-dir export --inventory-dir inventory --fail-on blocker --stages 1` | No stage 1 blockers remain, such as old Databricks Runtime versions, DBFS init scripts, or tables in the DBFS root. |
-| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `python3 assess.py --export-dir modified --new-node-types node-types-new.json --new-spark-versions spark-versions-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace cannot start, runtime versions that it does not offer, legacy access modes, or job tasks with a legacy cluster ID. |
+| After the stage 1 fixes in the legacy workspace ([runbook](../runbook.md#stage-1-prepare-the-legacy-workspace) step 1.6) | `uv run src/azgov_migration/assess.py --export-dir export/<name> --inventory-dir inventory --fail-on blocker --stages 1` | No stage 1 blockers remain, such as old Databricks Runtime versions, DBFS init scripts, or tables in the DBFS root. |
+| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `uv run src/azgov_migration/assess.py --export-dir modified --new-node-types node-types-new.json --new-spark-versions spark-versions-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace cannot start, runtime versions that it does not offer, legacy access modes, or job tasks with a legacy cluster ID. |
 
 A readiness check for stage 3 needs `--new-node-types` and `--new-spark-versions`. Without them, the check stops with
 an error, because the patterns in `rules.toml` can accept a node type that the new workspace cannot start, and only

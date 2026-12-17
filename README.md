@@ -68,7 +68,7 @@ A workspace migration has five stages:
 | [Databricks Terraform provider resource exporter](https://registry.terraform.io/providers/databricks/databricks/latest/docs/guides/experimental-exporter) | Exporting legacy workspace assets (jobs, notebooks, clusters, permissions, and more) as Terraform code. Note that the exporter is experimental. |
 | [Terraform](https://developer.hashicorp.com/terraform/install) | Applying exported assets to the new workspace |
 | [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli) | Authenticating to Azure Government (`az cloud set --name AzureUSGovernment`) |
-| [Python](https://www.python.org/downloads/) 3.11 or later | Running the assessment (`src/azgov_migration/assess.py`). It uses only the Python standard library. |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/), or [Python](https://www.python.org/downloads/) 3.11 or later | Running the assessment (`uv run src/azgov_migration/assess.py`). It uses only the Python standard library, so uv does not need access to PyPI. Without uv, use `python3` instead of `uv run`. |
 
 You will need admin access to both the legacy workspace you are migrating from and the new workspace you are migrating
 to.
@@ -133,10 +133,10 @@ To show the assessment of your exports in the new workspace:
    databricks bundle run lists -t new -p new
    ```
 
-3. Assess each export, with Python 3.11 or later. Write the output to `out/<name>/`:
+3. Assess each export. Write the output to `out/<name>/`:
 
    ```sh
-   python3 src/azgov_migration/assess.py --export-dir export/<name> \
+   uv run src/azgov_migration/assess.py --export-dir export/<name> \
      --new-node-types lists/node-types-new.json --new-spark-versions lists/spark-versions-new.json \
      --workspace-name <name> --out out/<name>
    ```

@@ -76,10 +76,11 @@ Find the root of the repository: the folder that has `skills/` and `src/`. This 
 next to `skills/`. If you cannot find `<root>/src/azgov_migration/assess.py`, look in the current folder, and then ask
 the user.
 
-Run the tool with Python 3.11 or later. Write the output to the working folder, not to the export directory:
+Run the tool with uv. If uv is not available, use `python3` (Python 3.11 or later) instead of `uv run`. Write the
+output to the working folder, not to the export directory:
 
 ```sh
-python3 <root>/src/azgov_migration/assess.py \
+uv run <root>/src/azgov_migration/assess.py \
   --export-dir <export-dir> \
   --new-spark-versions <folder>/spark-versions-new.json \
   --new-node-types <folder>/node-types-new.json \

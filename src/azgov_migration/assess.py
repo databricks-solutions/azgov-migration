@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Deterministic assessment of a legacy Azure Government workspace.
 
 Reads the exporter output for the legacy workspace and/or the output of inventory_notebook.py, applies the rules in
@@ -6,10 +10,10 @@ rules.toml, and writes report.md, findings.csv, external_locations.csv, and summ
 always produce the same output.
 
 Usage:
-  python3 src/azgov_migration/assess.py --export-dir export --inventory-dir inventory --out assessment-report
+  uv run src/azgov_migration/assess.py --export-dir export --inventory-dir inventory --out assessment-report
 
 Readiness check on the modified export before the apply (exits with code 3 if blockers remain):
-  python3 src/azgov_migration/assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker \
+  uv run src/azgov_migration/assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker \
     --out readiness
 """
 

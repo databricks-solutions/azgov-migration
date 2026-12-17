@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Assess many legacy workspaces, and combine the reports into a portfolio report.
 
 Reads a CSV file with one row per workspace:
@@ -20,7 +24,7 @@ For each workspace, in its own copy of the bundle in --work-dir/<name>/:
 Then aggregate.py combines the reports in --out/portfolio/.
 
 Usage:
-  python3 src/azgov_migration/run_assessments.py workspaces.csv --out reports [--parallel 4] [--destroy]
+  uv run src/azgov_migration/run_assessments.py workspaces.csv --out reports [--parallel 4] [--destroy]
 """
 
 from __future__ import annotations

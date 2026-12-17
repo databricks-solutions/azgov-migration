@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
 """Combine the assessment reports of many workspaces into one portfolio report.
 
 Each input is a report folder from assess.py (summary.json, and optionally findings.csv and
@@ -6,7 +10,7 @@ external_locations.csv). Writes portfolio.md, workspaces.csv, rules.csv, node_ty
 The same inputs always produce the same output.
 
 Usage:
-  python3 src/azgov_migration/aggregate.py reports/finance-prod reports/hr-dev --out reports/portfolio
+  uv run src/azgov_migration/aggregate.py reports/finance-prod reports/hr-dev --out reports/portfolio
 """
 
 from __future__ import annotations
