@@ -239,6 +239,7 @@ estimate for planning.
 - Storage account permissions in Azure (RBAC and ACLs), such as the permissions that credential passthrough users
   rely on.
 - Systems outside the workspace that call it, such as Azure Data Factory or applications that use the REST API.
+- Power BI and Tableau reports that use the workspace. Ask the owners of the reports to check them.
 
 ## Use the assessment as a readiness check
 
