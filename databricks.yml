@@ -14,7 +14,7 @@
 #   databricks bundle deploy -t new -p <profile> --var catalog=<catalog>
 #   databricks bundle run load -t new -p <profile> --var catalog=<catalog>
 #
-# Scripts (they run on your computer, with the authentication of the target):
+# Scripts (they run on your computer, with the profile of the command; the code is in scripts/):
 #
 #   databricks bundle run export -t legacy -p <profile> --var export_name=<name>   # export into export/<name>/
 #   databricks bundle run lists -t new -p <profile>                              # lists of the new workspace
@@ -60,59 +60,16 @@ variables:
     description: For the export script. The provider binary. The default is the binary that install-exporter.sh installs.
     default: ""
 
+# The scripts run on your computer, in the root of the bundle, with the profile of the command. Their code is in
+# scripts/.
 scripts:
   export:
-    content: |
-      set -eu
-      if [ "${DATABRICKS_BUNDLE_TARGET:-}" != "legacy" ]; then
-        echo "Run the export with the target legacy: databricks bundle run export -t legacy -p <profile>" >&2
-        exit 2
-      fi
-      if [ -z "$EXPORT_NAME" ]; then
-        echo "Set the folder name for this legacy workspace: --var export_name=<name>" >&2
-        exit 2
-      fi
-      profile="${DATABRICKS_CONFIG_PROFILE:-}"
-      if [ -z "$profile" ]; then
-        echo "Select the legacy workspace with a profile: -p <profile>" >&2
-        exit 2
-      fi
-      # The script starts in the current folder. Find the bundle root, so that the export goes to export/.
-      root="$PWD"
-      while [ ! -f "$root/databricks.yml" ] && [ "$root" != "/" ]; do root=$(dirname "$root"); done
-      # The exporter reads DATABRICKS_* variables, and they can conflict with the profile. Keep only the profile.
-      for v in $(env | sed -n 's/^\(DATABRICKS_[A-Z0-9_]*\)=.*/\1/p'); do unset "$v"; done
-      export DATABRICKS_CONFIG_PROFILE="$profile"
-      bin="$EXPORTER_BINARY"
-      if [ -z "$bin" ]; then
-        bin=$(ls "$HOME"/.databricks-exporter/1.143.0/*/terraform-provider-databricks_v1.143.0 2>/dev/null | head -n 1)
-      fi
-      if [ -z "$bin" ] || [ ! -x "$bin" ]; then
-        echo "Exporter not found. Run install-exporter.sh, or set --var exporter_binary=<path>." >&2
-        exit 2
-      fi
-      dir="$root/export/$EXPORT_NAME"
-      echo "Exporting the legacy workspace of profile $profile to $dir"
-      "$bin" exporter -skip-interactive \
-        -listing=all,-settings,-wsconf,-compute -services=all,-settings,-wsconf,-compute -directory="$dir"
-      databricks secrets list-scopes --output json > "$dir/legacy-secret-scopes.json"
-      echo "Done. Next: run assess.py on $dir"
+    content: bash scripts/export.sh
     env:
       EXPORT_NAME: ${var.export_name}
       EXPORTER_BINARY: ${var.exporter_binary}
   lists:
-    content: |
-      set -eu
-      if [ "${DATABRICKS_BUNDLE_TARGET:-}" != "new" ]; then
-        echo "Save the lists with the target new: databricks bundle run lists -t new -p <profile>" >&2
-        exit 2
-      fi
-      root="$PWD"
-      while [ ! -f "$root/databricks.yml" ] && [ "$root" != "/" ]; do root=$(dirname "$root"); done
-      mkdir -p "$root/lists"
-      databricks clusters spark-versions --output json > "$root/lists/spark-versions-new.json"
-      databricks clusters list-node-types --output json > "$root/lists/node-types-new.json"
-      echo "Saved the runtime versions and the node types of the new workspace to $root/lists"
+    content: bash scripts/lists.sh
 
 targets:
   legacy:
