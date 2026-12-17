@@ -745,3 +745,19 @@ def test_requirements_files_hostnames_and_azure_sql(tmp_path):
     assert findings(rows, "LIB-003") == [("main.tf:7", "library[0].requirements: dbfs:/FileStore/requirements.txt")]
     assert findings(rows, "CODE-008") == [("notebooks/Shared/load.py:1", "1 lines: 1")]
     assert findings(rows, "CODE-009") == [("notebooks/Shared/load.py:2", "1 lines: 2")]
+
+
+def test_service_principal_without_an_application_id(tmp_path):
+    export = write_export(tmp_path, r"""resource "databricks_service_principal" "entra" {
+  application_id = "11111111-2222-3333-4444-555555555555"
+  display_name   = "entra-sp"
+}
+resource "databricks_service_principal" "managed" {
+  display_name = "managed-sp"
+}
+""")
+    _, rows = run_assess(tmp_path, "--export-dir", str(export))
+    assert findings(rows, "IAM-002") == [
+        ("main.tf:1", "application_id = 11111111-2222-3333-4444-555555555555"),
+        ("main.tf:5", "application_id = not set"),
+    ]

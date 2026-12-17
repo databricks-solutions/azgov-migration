@@ -480,7 +480,7 @@ def analyze_export(rules: Rules, resources: list[Resource], suppress: set[str]) 
                 out.append(Finding("IAM-001", r.type, r.display_name, r.location, r.address))
         elif r.type == "databricks_service_principal":
             out.append(Finding("IAM-002", r.type, str(r.get("display_name", r.name)), r.location,
-                               f"application_id = {r.get('application_id', '')}"))
+                               f"application_id = {r.get('application_id') or 'not set'}"))
         elif r.type == "databricks_secret_scope":
             out.append(Finding("SEC-001", r.type, r.display_name, r.location, r.address))
         elif r.type == "databricks_global_init_script":
