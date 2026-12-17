@@ -29,7 +29,7 @@ These terms are not proper nouns. Do not capitalize them in a sentence. Do not u
 | `examples/<NN>-<stage>/` | Example code for the stage with the same number, for example `install-exporter.sh`. |
 | `src/azgov_migration/` | The assessment: `assess.py` and the rules in `rules.toml`. The inventory notebook is in `src/notebooks/`. |
 | `skills/` | Skills for AI agents, for example `check-export`, which runs the readiness check of the assessment. |
-| `databricks.yml`, `resources/` | The bundle. Target `legacy`: the assessment job. Target `new`: tables, a dashboard, and the skills. |
+| `databricks.yml`, `resources/` | The bundle. Target `legacy`: the inventory job. Target `new`: tables, a dashboard, and the skills. |
 
 ## Migration approach
 

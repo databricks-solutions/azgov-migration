@@ -16,6 +16,8 @@ The assessment doesn't use AI: the same inputs and rules always produce the same
 The legacy environment doesn't offer Databricks SQL, Unity Catalog, or serverless compute, so the assessment uses only
 the exporter, a notebook on classic compute, and the REST API.
 
+The inventory notebook runs in the legacy workspace. The export and `assess.py` run on your computer.
+
 For where the assessment fits in the migration, see the [migration runbook](../runbook.md).
 
 ## Before you begin
@@ -23,37 +25,38 @@ For where the assessment fits in the migration, see the [migration runbook](../r
 - Complete [Set up your environment](../03-migrate-workspace-assets/01-setup.md). The assessment uses the same
   machine, exporter, identity, and `legacy` profile as the migration.
 - Install Python 3.11 or later on that machine. The assessment uses only the Python standard library.
-- Make sure that you can create a cluster with Databricks Runtime 15.4 LTS or above in the legacy workspace.
+- Make sure that you can create a cluster with Databricks Runtime 13.3 LTS or above in the legacy workspace.
 
 ## Choose how to run the assessment
 
 | Option | When to use it |
 |---|---|
-| [Run the assessment as a job](#run-the-assessment-as-a-job) (recommended) | You can deploy a job to the legacy workspace. One command exports, collects the inventory, and writes the report in the workspace. |
-| [Assess many workspaces](#assess-many-workspaces) | You have more than one legacy workspace. Runs the job in each workspace and combines the reports. |
-| [Run each step yourself](#run-each-step-yourself) | You can't deploy a job, or you want to run the steps one at a time. |
+| [Run the steps](#run-the-steps) | You assess one legacy workspace. |
+| [Assess many workspaces](#assess-many-workspaces) | You have more than one legacy workspace. A script runs the steps for each workspace and combines the reports. |
 
-## Run the assessment as a job
+## Run the steps
 
-The assessment folder is a [bundle](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/bundles/) that
+### Step 1: Collect the inventory
+
+Run the inventory notebook in the legacy workspace. Run it as a job (recommended), or run the notebook yourself.
+
+#### Run the inventory as a job
+
+The target `legacy` of the [bundle](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/bundles/)
 deploys a job with these tasks:
 
 | Task | Cluster | What it does |
 |---|---|---|
-| `inventory` | Single node | Runs the inventory notebook. |
-| `export` | Single node | Downloads the exporter, checks its checksum, and exports the workspace. The cluster doesn't need Terraform. |
+| `inventory` | Single node | Runs the inventory notebook, and writes the output to `<assessment_root>/inventory`. |
 | `grants` | Table access control, one worker | Collects table access control grants. Runs only if the `collect_grants` job parameter is `true`. |
-| `assess` | Single node | Runs `assess.py`, and writes the report to `<assessment_root>/report`. |
 
-The job runs as the identity that deploys it, so deploy it as the identity for the migration. The exporter exports
-the workspace as this identity.
+The job runs as the identity that deploys it, so deploy it as the identity for the migration.
 
 Before you deploy the job, make sure that:
 
 - The Databricks CLI can deploy a bundle to the legacy workspace with the `legacy` profile.
 - If you collect grants, the identity for the migration can create a job cluster with table access control. The
   `grants` task runs on this cluster, and it writes its output to `assessment_root`.
-- The job clusters can reach GitHub. If they cannot, set the `exporter_source` variable.
 
 1. Deploy the bundle from the root of your copy of this repository. The bundle does not set a workspace host, so the
    profile selects the workspace:
@@ -68,13 +71,13 @@ Before you deploy the job, make sure that:
 2. Run the job. Set `collect_grants=true` if the workspace uses table access control:
 
    ```sh
-   databricks bundle run assessment -t legacy -p legacy --params workspace_name=finance-prod,collect_grants=true
+   databricks bundle run inventory -t legacy -p legacy --params collect_grants=true
    ```
 
-3. Download the report:
+3. Download the inventory:
 
    ```sh
-   databricks fs cp -r dbfs:/FileStore/azgov-migration/assessment/report ./assessment-report -p legacy
+   databricks fs cp -r dbfs:/FileStore/azgov-migration/assessment/inventory ./inventory -p legacy
    ```
 
 4. Remove the job and the bundle files when you no longer need them:
@@ -83,64 +86,7 @@ Before you deploy the job, make sure that:
    databricks bundle destroy -t legacy -p legacy
    ```
 
-If the clusters cannot reach GitHub, set the `exporter_source` variable to a folder with the provider zip file and
-the `SHA256SUMS` file for `linux_amd64`.
-
-## Assess many workspaces
-
-[`run_assessments.py`](../../src/azgov_migration/run_assessments.py) deploys and runs the job in each workspace in a
-CSV file, downloads each report, and combines them with [`aggregate.py`](../../src/azgov_migration/aggregate.py).
-
-1. Create a profile for each workspace in `~/.databrickscfg`. Each profile authenticates as the identity for the
-   migration in that workspace. See [Configure authentication](../03-migrate-workspace-assets/01-setup.md#configure-authentication).
-2. List the workspaces in a CSV file. Only `name` and `profile` are required. See
-   [`workspaces.example.csv`](../../examples/01-prepare-legacy-workspace/workspaces.example.csv):
-
-   ```text
-   name,profile,assessment_root,collect_grants,node_type_id,spark_version
-   finance-prod,legacy-finance-prod,,true,,
-   hr-dev,legacy-hr-dev,,,Standard_DS4_v2,
-   ```
-
-3. Run the assessments from the root of your copy of this repository:
-
-   ```sh
-   python3 src/azgov_migration/run_assessments.py workspaces.csv --out reports --parallel 4 --destroy
-   ```
-
-   `--destroy` removes the job and the bundle files from each workspace after the run. Logs are in
-   `.assessment-runs/<name>/run.log`.
-
-The `reports` folder then contains a folder for each workspace and a `portfolio` folder:
-
-| File | Contents |
-|---|---|
-| `portfolio.md` | Findings and effort for each workspace, rules across workspaces, node types to map, and storage that more than one workspace uses. |
-| `workspaces.csv` | One row per workspace, ordered by estimated effort. |
-| `rules.csv` | Findings for each rule in each workspace. |
-| `node_types.csv` | Node types that don't support virtual network encryption, across workspaces. |
-| `shared_storage.csv` | Storage roots that more than one workspace uses. Migrate the workspaces that share storage together. |
-
-To combine reports that you already have, run
-`python3 src/azgov_migration/aggregate.py reports/<name> ... --out reports/portfolio`.
-
-> [!TIP]
-> `summary.json` contains the workspace name (or URL), counts, and effort estimates, but no names of tables,
-> principals, or code, and no error messages. To track progress across customers, share `summary.json` instead of
-> the full report.
-
-## Run each step yourself
-
-### Step 1: Export the legacy workspace
-
-Run the export as described in [Export the legacy workspace](../03-migrate-workspace-assets/02-export.md). For the
-assessment, export all clusters, so that the report covers every cluster that someone could ask to migrate:
-
-```sh
-DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf -services=all,-settings,-wsconf -directory=export
-```
-
-### Step 2: Run the inventory notebook
+#### Run the inventory notebook yourself
 
 1. Import the notebook into the legacy workspace:
 
@@ -177,6 +123,30 @@ permission, the other sections still run, and the report lists the failed sectio
 | `dbfs_max_entries` | `200000` | Maximum number of DBFS entries to list. |
 | `parallelism` | `8` | Number of tables to describe at the same time. |
 
+### Step 2: Export the legacy workspace
+
+Export the workspace on your computer. For the assessment, also export the all-purpose clusters, so that the report
+covers every cluster that someone could ask to migrate. Do not apply this export. For the migration, export again
+without the all-purpose clusters, as described in
+[Export the legacy workspace](../03-migrate-workspace-assets/02-export.md).
+
+Use the `export` script of the bundle. It uses the exporter from `install-exporter.sh`, and it saves the secret scope
+list. It does not export the job and the files of the bundle:
+
+```sh
+databricks bundle run export -t legacy -p legacy --var export_name=<name> --var export_compute=true
+```
+
+The script writes the export to `export/<name>/`.
+
+To run the exporter yourself, use this command, and then
+[save the secret scope list](../03-migrate-workspace-assets/02-export.md#save-the-secret-scope-list) in the export
+directory:
+
+```sh
+DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf -services=all,-settings,-wsconf -excludeRegex=azgov-migration -directory=export
+```
+
 ### Step 3 (optional): Get the lists of the new workspace
 
 By default, the assessment checks node types against the VM series that support virtual network encryption, and it
@@ -188,13 +158,15 @@ databricks clusters list-node-types --profile new --output json > node-types-new
 databricks clusters spark-versions --profile new --output json > spark-versions-new.json
 ```
 
+The `lists` script of the bundle saves the same lists to `lists/`: `databricks bundle run lists -t new -p new`.
+
 ### Step 4: Run the assessment
 
 Run the command from the root of your copy of this repository, with Python 3.11 or later:
 
 ```sh
 python3 src/azgov_migration/assess.py \
-  --export-dir export \
+  --export-dir export/<name> \
   --inventory-dir inventory \
   --new-node-types node-types-new.json \
   --new-spark-versions spark-versions-new.json \
@@ -202,11 +174,61 @@ python3 src/azgov_migration/assess.py \
   --out assessment-report
 ```
 
-You can pass only `--export-dir` or only `--inventory-dir`. The report then lists what wasn't assessed.
+You can pass only `--export-dir` or only `--inventory-dir`. The report then lists what was not assessed.
 
-If the export directory has `legacy-secret-scopes.json` (see
-[Save the secret scope list](../03-migrate-workspace-assets/02-export.md#save-the-secret-scope-list)), `assess.py`
-uses it to find the Azure Key Vault-backed secret scopes in the export.
+If the export directory has `legacy-secret-scopes.json`, `assess.py` uses it to find the Azure Key Vault-backed
+secret scopes in the export.
+
+## Assess many workspaces
+
+[`run_assessments.py`](../../src/azgov_migration/run_assessments.py) runs the steps for each workspace in a CSV file.
+For each workspace, it runs the inventory job, downloads the inventory, exports the workspace on your computer with the
+all-purpose clusters, and runs `assess.py`. Then [`aggregate.py`](../../src/azgov_migration/aggregate.py) combines the
+reports.
+
+1. Create a profile for each workspace in `~/.databrickscfg`. Each profile authenticates as the identity for the
+   migration in that workspace. See [Configure authentication](../03-migrate-workspace-assets/01-setup.md#configure-authentication).
+2. List the workspaces in a CSV file. Only `name` and `profile` are required. See
+   [`workspaces.example.csv`](../../examples/01-prepare-legacy-workspace/workspaces.example.csv):
+
+   ```text
+   name,profile,assessment_root,collect_grants,node_type_id,spark_version
+   finance-prod,legacy-finance-prod,,true,,
+   hr-dev,legacy-hr-dev,,,Standard_DS4_v2,
+   ```
+
+3. Run the assessments from the root of your copy of this repository:
+
+   ```sh
+   python3 src/azgov_migration/run_assessments.py workspaces.csv --out reports --parallel 4 --destroy
+   ```
+
+   - `--destroy` removes the job and the bundle files from each workspace after the run.
+   - To check the node types and the runtime versions against the new workspace, add `--new-node-types` and
+     `--new-spark-versions` with the lists from step 3.
+   - The script uses the exporter from `install-exporter.sh`. To use a different exporter, add
+     `--exporter-binary <path>`.
+
+   The exports, the inventories, and the logs are in `.assessment-runs/<name>/`. Treat them as sensitive. See
+   [Protect the output](#protect-the-output).
+
+The `reports` folder then contains a folder for each workspace and a `portfolio` folder:
+
+| File | Contents |
+|---|---|
+| `portfolio.md` | Findings and effort for each workspace, rules across workspaces, node types to map, and storage that more than one workspace uses. |
+| `workspaces.csv` | One row per workspace, ordered by estimated effort. |
+| `rules.csv` | Findings for each rule in each workspace. |
+| `node_types.csv` | Node types that do not support virtual network encryption, across workspaces. |
+| `shared_storage.csv` | Storage roots that more than one workspace uses. Migrate the workspaces that share storage together. |
+
+To combine reports that you already have, run
+`python3 src/azgov_migration/aggregate.py reports/<name> ... --out reports/portfolio`.
+
+> [!TIP]
+> `summary.json` contains the workspace name (or URL), counts, and effort estimates, but no names of tables,
+> principals, or code, and no error messages. To track progress across customers, share `summary.json` instead of
+> the full report.
 
 ## Read the report
 
@@ -263,12 +285,11 @@ them.
 ## Protect the output
 
 The export contains the source of every notebook, and the inventory contains table locations, principal names, and
-Key Vault names. Treat both, and the report, as sensitive. Delete the inventory from `output_path` after you download
-it.
+Key Vault names. Treat both, and the report, as sensitive. Delete the inventory from the workspace after you download
+it. Delete the exports in `export/` and `.assessment-runs/` when you no longer need them.
 
 > [!WARNING]
-> The default output location, `dbfs:/FileStore/azgov-migration/`, is in the DBFS root. All users of the legacy
-> workspace can read the DBFS root, and the export there includes the source of the notebooks in all home folders.
-> Set `assessment_root` (bundle job) or `output_path` (notebooks) to a location that only the migration team can read.
-> If you use the default location, delete the export, the inventory, and the report from it immediately after you
-> download them.
+> The default output location of the inventory, `dbfs:/FileStore/azgov-migration/`, is in the DBFS root. All users of
+> the legacy workspace can read the DBFS root. Set `assessment_root` (bundle job) or `output_path` (notebook) to a
+> location that only the migration team can read. If you use the default location, delete the inventory immediately
+> after you download it, for example with `databricks fs rm -r dbfs:/FileStore/azgov-migration -p legacy`.

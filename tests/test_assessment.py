@@ -31,16 +31,7 @@ inventory = load_module("inventory_notebook", ROOT / "src" / "notebooks" / "inve
 # ----------------------------------------------------------------------------------------------------------------------
 # Inventory notebook
 # ----------------------------------------------------------------------------------------------------------------------
-@pytest.fixture
-def inventory_dir(tmp_path, monkeypatch):
-    """Run the notebook against the fakes: once on a normal cluster, once for grants on a table ACL cluster."""
-    monkeypatch.setattr(inventory, "Api", fakes.FakeApi)
-    monkeypatch.setattr(inventory.time, "time", lambda: fakes.NOW_MS / 1000)
-    out = tmp_path / "inventory"
-    out.mkdir()
-    inventory.main(fakes.FakeSpark(), fakes.FakeDbutils(out))
-    inventory.main(fakes.FakeSpark(table_acl=True), fakes.FakeDbutils(out, {"sections": "grants"}))
-    return out
+# The inventory_dir fixture is in conftest.py.
 
 
 def read(out, name):

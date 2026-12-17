@@ -71,21 +71,33 @@ def test_export_checks_its_inputs(bundle):
     assert not (bundle / "export").exists()
 
 
-def test_export(bundle):
+def export(bundle, **env):
+    """Run the export script with the exporter where install-exporter.sh installs it. Return the exporter record."""
     version = re.search(r"^version=(\S+)", (bundle / "scripts" / "export.sh").read_text(), re.M).group(1)
     home = bundle.parent / "home"
     executable(home / ".databricks-exporter" / version / "linux_amd64" / f"terraform-provider-databricks_v{version}",
-               FAKE_EXPORTER)  # where install-exporter.sh installs it
+               FAKE_EXPORTER)
     p = run_script(bundle, "export", DATABRICKS_BUNDLE_TARGET="legacy", DATABRICKS_CONFIG_PROFILE="legacy",
-                   DATABRICKS_HOST="https://wrong.example.com", EXPORT_NAME="finance")
+                   DATABRICKS_HOST="https://wrong.example.com", EXPORT_NAME="finance", **env)
     assert p.returncode == 0, p.stderr
-    out = bundle / "export" / "finance"
-    record = json.loads((out / "args.json").read_text())
+    return json.loads((bundle / "export" / "finance" / "args.json").read_text())
+
+
+def test_export(bundle):
+    record = export(bundle)
     assert record["env"] == {"DATABRICKS_CONFIG_PROFILE": "legacy"}  # only the profile reaches the exporter
     assert "-listing=all,-settings,-wsconf,-compute" in record["args"]
     assert "-services=all,-settings,-wsconf,-compute" in record["args"]
-    assert json.loads((out / "legacy-secret-scopes.json").read_text()) == [
+    assert "-excludeRegex=azgov-migration" in record["args"]  # not the job and the files of this bundle
+    assert json.loads((bundle / "export" / "finance" / "legacy-secret-scopes.json").read_text()) == [
         {"name": "kv", "backend_type": "AZURE_KEYVAULT"}]
+
+
+def test_export_for_the_assessment_has_all_purpose_clusters(bundle):
+    record = export(bundle, EXPORT_COMPUTE="true")
+    assert "-listing=all,-settings,-wsconf" in record["args"]
+    assert "-services=all,-settings,-wsconf" in record["args"]
+    assert "-excludeRegex=azgov-migration" in record["args"]
 
 
 def test_lists(bundle):
