@@ -58,7 +58,10 @@ def read_workspaces(path: Path) -> list[dict]:
 def run(cmd: list[str], cwd: Path, log) -> None:
     log.write(f"$ {' '.join(cmd)}\n")
     log.flush()
-    result = subprocess.run(cmd, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=False)
+    try:
+        result = subprocess.run(cmd, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, check=False)
+    except OSError as e:  # for example, a --cli path that does not exist
+        raise RuntimeError(f"{cmd[0]} could not start: {e.strerror or e}") from e
     if result.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd[:3])} failed with exit code {result.returncode}")
 
@@ -88,6 +91,8 @@ def assess_workspace(ws: dict, args: argparse.Namespace, lists: list[str]) -> tu
     if args.exporter_binary:
         export_vars.append(f"--var=exporter_binary={args.exporter_binary}")
     inventory, export, report = work / "inventory", bundle / "export" / name, args.out / name
+    # Remove the report of an earlier run first, so that a failed run does not leave an old report.
+    shutil.rmtree(report, ignore_errors=True)
     with open(work / "run.log", "w") as log:
         try:
             run([cli, "bundle", "deploy", "-t", "legacy", "-p", profile, *variables], bundle, log)
@@ -103,7 +108,6 @@ def assess_workspace(ws: dict, args: argparse.Namespace, lists: list[str]) -> tu
                 note = f" (no inventory: download {root}/inventory, and run assess.py again)"
             shutil.rmtree(export, ignore_errors=True)
             run([cli, "bundle", "run", "export", "-t", "legacy", "-p", profile, *export_vars], bundle, log)
-            shutil.rmtree(report, ignore_errors=True)
             run([sys.executable, str(HERE / "assess.py"), "--export-dir", str(export), *inputs, *lists,
                  "--workspace-name", name, "--out", str(report)], bundle, log)
             status = "ok" + note
@@ -152,7 +156,9 @@ def main(argv=None) -> int:
     for name, status in results:
         print(f"{name}: {status}")
         failed += status.startswith("failed")
-    reports = [args.out / name for name, status in results if (args.out / name / "summary.json").exists()]
+    # Only the workspaces that passed. A failed workspace has no current report.
+    reports = [args.out / name for name, status in results
+               if status.startswith("ok") and (args.out / name / "summary.json").exists()]
     if reports:
         sys.path.insert(0, str(HERE))
         import aggregate
