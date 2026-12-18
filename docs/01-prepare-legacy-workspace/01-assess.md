@@ -5,15 +5,15 @@ assessment combines two sources:
 
 - **The exporter output.** It contains the assets that you migrate in stage 3: clusters, jobs, cluster policies,
   pipelines, groups, service principals, secret scopes, Git folders, and the source of notebooks and workspace files.
-- **The inventory notebook.** It collects what the exporter doesn't export: Hive metastore tables, views, and functions,
-  table access control grants, DBFS mounts, DBFS root usage, job activity, secret scope backends, global init scripts,
-  and MLflow objects.
+- **The inventory notebook.** It collects what the exporter does not export: Hive metastore tables, views, and
+  functions, table access control grants, DBFS mounts, DBFS root usage, job activity, secret scope backends, global
+  init scripts, and MLflow objects.
 
 [`assess.py`](../../src/azgov_migration/assess.py) applies the rules in
 [`rules.toml`](../../src/azgov_migration/rules.toml) to both sources and writes a report.
-The assessment doesn't use AI: the same inputs and rules always produce the same report.
+The assessment does not use AI: the same inputs and rules always produce the same report.
 
-The legacy environment doesn't offer Databricks SQL, Unity Catalog, or serverless compute, so the assessment uses only
+The legacy environment does not offer Databricks SQL, Unity Catalog, or serverless compute, so the assessment uses only
 the exporter, a notebook on classic compute, and the REST API.
 
 The inventory notebook runs in the legacy workspace. The export and `assess.py` run on your computer.
@@ -77,10 +77,11 @@ Before you deploy the job, make sure that:
    databricks bundle run inventory -t legacy -p legacy --params collect_grants=true
    ```
 
-3. Download the inventory:
+3. Download the inventory, and then delete it from the workspace:
 
    ```sh
    databricks fs cp -r dbfs:/FileStore/azgov-migration/assessment/inventory ./inventory -p legacy
+   databricks fs rm -r dbfs:/FileStore/azgov-migration/assessment/inventory -p legacy
    ```
 
 4. Remove the job and the bundle files when you no longer need them:
@@ -102,14 +103,15 @@ Before you deploy the job, make sure that:
 2. Create a cluster with Databricks Runtime 13.3 LTS or above, in single user or no isolation shared access mode.
    One worker is enough for most workspaces.
 3. Run the notebook on the cluster as the identity for the migration, which is a workspace admin. Set the
-   `output_path` parameter if you don't want to use the default, `dbfs:/FileStore/azgov-migration/inventory`. The
+   `output_path` parameter if you do not want to use the default, `dbfs:/FileStore/azgov-migration/inventory`. The
    notebook only reads from the workspace and writes only to `output_path`.
 4. If the workspace uses table access control, run the notebook again on a cluster with table access control, with
-   the `sections` parameter set to `grants`. Other clusters can't read table access control grants.
-5. Download the output:
+   the `sections` parameter set to `grants`. Other clusters cannot read table access control grants.
+5. Download the output, and then delete it from the workspace:
 
    ```sh
    databricks fs cp -r dbfs:/FileStore/azgov-migration/inventory ./inventory --profile legacy
+   databricks fs rm -r dbfs:/FileStore/azgov-migration/inventory --profile legacy
    ```
 
 The notebook writes one JSON file per section and a manifest. If a section fails, for example because of a missing
@@ -147,7 +149,7 @@ To run the exporter yourself, use this command, and then
 directory:
 
 ```sh
-DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf -services=all,-settings,-wsconf -excludeRegex=azgov-migration -directory=export
+DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf -services=all,-settings,-wsconf -excludeRegex=azgov-migration -directory=export/<name>
 ```
 
 ### Step 3 (optional): Get the lists of the new workspace
@@ -157,8 +159,9 @@ does not check if the new workspace offers the runtime versions. If the new work
 it can start and the runtime versions that it offers:
 
 ```sh
-databricks clusters list-node-types --profile new --output json > node-types-new.json
-databricks clusters spark-versions --profile new --output json > spark-versions-new.json
+mkdir -p lists
+databricks clusters list-node-types --profile new --output json > lists/node-types-new.json
+databricks clusters spark-versions --profile new --output json > lists/spark-versions-new.json
 ```
 
 The `lists` script of the bundle saves the same lists to `lists/`: `databricks bundle run lists -t new -p new`.
@@ -171,8 +174,8 @@ Run the command from the root of your copy of this repository:
 uv run src/azgov_migration/assess.py \
   --export-dir export/<name> \
   --inventory-dir inventory \
-  --new-node-types node-types-new.json \
-  --new-spark-versions spark-versions-new.json \
+  --new-node-types lists/node-types-new.json \
+  --new-spark-versions lists/spark-versions-new.json \
   --workspace-name "<workspace name>" \
   --out assessment-report
 ```
@@ -185,9 +188,9 @@ secret scopes in the export.
 ## Assess many workspaces
 
 [`run_assessments.py`](../../src/azgov_migration/run_assessments.py) runs the steps for each workspace in a CSV file.
-For each workspace, it runs the inventory job, downloads the inventory, exports the workspace on your computer with the
-all-purpose clusters, and runs `assess.py`. Then [`aggregate.py`](../../src/azgov_migration/aggregate.py) combines the
-reports.
+For each workspace, it runs the inventory job, downloads the inventory and deletes it from the workspace, exports the
+workspace on your computer with the all-purpose clusters, and runs `assess.py`. Then
+[`aggregate.py`](../../src/azgov_migration/aggregate.py) combines the reports.
 
 1. Create a profile for each workspace in `~/.databrickscfg`. Each profile authenticates as the identity for the
    migration in that workspace. See [Configure authentication](../03-migrate-workspace-assets/01-setup.md#configure-authentication).
@@ -228,7 +231,7 @@ The `reports` folder then contains a folder for each workspace and a `portfolio`
 To combine reports that you already have, run
 `uv run src/azgov_migration/aggregate.py reports/<name> ... --out reports/portfolio`.
 
-> [!TIP]
+> [!NOTE]
 > `summary.json` contains the workspace name (or URL), counts, and effort estimates, but no names of tables,
 > principals, or code, and no error messages. To track progress across customers, share `summary.json` instead of
 > the full report.
@@ -258,7 +261,7 @@ The effort estimate multiplies the number of findings for each rule by an effort
 The weights in `rules.toml` are placeholders. Calibrate them with the results of real migrations before you use the
 estimate for planning.
 
-### What the assessment doesn't cover
+### What the assessment does not cover
 
 - Table names without a catalog or database in code, such as `SELECT * FROM sales`.
 - Storage account permissions in Azure (RBAC and ACLs), such as the permissions that credential passthrough users
@@ -275,14 +278,14 @@ report in both cases.
 | When | Command | Checks |
 |---|---|---|
 | After the stage 1 fixes in the legacy workspace ([runbook](../runbook.md#stage-1-prepare-the-legacy-workspace) step 1.6) | `uv run src/azgov_migration/assess.py --export-dir export/<name> --inventory-dir inventory --fail-on blocker --stages 1` | No stage 1 blockers remain, such as old Databricks Runtime versions, DBFS init scripts, or tables in the DBFS root. |
-| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `uv run src/azgov_migration/assess.py --export-dir modified --new-node-types node-types-new.json --new-spark-versions spark-versions-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace cannot start, runtime versions that it does not offer, legacy access modes, or job tasks with a legacy cluster ID. |
+| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `uv run src/azgov_migration/assess.py --export-dir modified --new-node-types lists/node-types-new.json --new-spark-versions lists/spark-versions-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace cannot start, runtime versions that it does not offer, legacy access modes, or job tasks with a legacy cluster ID. |
 
 A readiness check for stage 3 needs `--new-node-types` and `--new-spark-versions`. Without them, the check stops with
 an error, because the patterns in `rules.toml` can accept a node type that the new workspace cannot start, and only
 the list of the new workspace shows the runtime versions that it offers.
 
-For an exception that you accept, such as a cluster that you'll fix by hand after the apply, add `--allow <rule ID>`.
-The readiness check doesn't check permissions of the identity for the migration, because the export doesn't contain
+For an exception that you accept, such as a cluster that you will fix by hand after the apply, add `--allow <rule ID>`.
+The readiness check does not check permissions of the identity for the migration, because the export does not contain
 them.
 
 ## Protect the output

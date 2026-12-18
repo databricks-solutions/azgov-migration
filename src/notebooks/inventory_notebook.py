@@ -2,7 +2,7 @@
 # MAGIC %md
 # MAGIC # Legacy workspace inventory
 # MAGIC
-# MAGIC Collects the parts of a legacy workspace that the exporter doesn't export: Hive metastore tables, views, and
+# MAGIC Collects the parts of a legacy workspace that the exporter does not export: Hive metastore tables, views, and
 # MAGIC functions, table access control grants, DBFS mounts, DBFS root usage, job and cluster activity, secret scope
 # MAGIC backends, global init scripts, and MLflow objects. `assess.py` reads the output.
 # MAGIC
@@ -151,7 +151,7 @@ def collect_grants(spark, databases_param):
         show("CATALOG", "hive_metastore")
     except Exception as e:  # noqa: BLE001
         if TACL_DISABLED_FRAGMENT in str(e):
-            return {"available": False, "reason": "Table access control isn't enabled on this cluster.", "grants": []}
+            return {"available": False, "reason": "Table access control is not enabled on this cluster.", "grants": []}
         raise
     for object_type in ("ANY FILE", "ANONYMOUS FUNCTION"):
         try:
@@ -344,7 +344,7 @@ def run_section(name, fn):
     try:
         data = fn()
         status, error = "ok", None
-    except Exception as e:  # noqa: BLE001 - one failed section doesn't stop the others
+    except Exception as e:  # noqa: BLE001 - one failed section does not stop the others
         data, status, error = {}, "error", f"{type(e).__name__}: {str(e).splitlines()[0][:500]}"
     return {"section": name, "status": status, "error": error, "collected_at": started, **data}
 

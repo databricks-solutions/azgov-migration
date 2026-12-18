@@ -13,8 +13,8 @@ Usage:
   uv run src/azgov_migration/assess.py --export-dir export --inventory-dir inventory --out assessment-report
 
 Readiness check on the modified export before the apply (exits with code 3 if blockers remain):
-  uv run src/azgov_migration/assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker \
-    --out readiness
+  uv run src/azgov_migration/assess.py --export-dir modified --new-node-types lists/node-types-new.json \
+    --new-spark-versions lists/spark-versions-new.json --fail-on blocker --out readiness
 """
 
 from __future__ import annotations
@@ -255,9 +255,10 @@ def check_cluster_spec(rules: Rules, r: Resource, spec: hcl.Block, out: list[Fin
     if isinstance(spark_version, str):
         at = r.at(spec.line_of("spark_version"))
         dbr = parse_dbr(spark_version)
-        if dbr is None:
+        # The workspace selects the version of an auto: value, for example auto:latest-lts.
+        if dbr is None and not spark_version.startswith("auto:"):
             out.append(Finding("DBR-002", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
-        elif dbr < rules.min_dbr:
+        elif dbr is not None and dbr < rules.min_dbr:
             out.append(Finding("DBR-001", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
         elif not rules.version_offered(spark_version):
             out.append(Finding("DBR-003", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
@@ -911,19 +912,19 @@ def run(args) -> dict:
         for name in ("tables", "grants", "mounts", "dbfs", "activity", "secrets", "init_scripts", "mlflow"):
             s = sections.get(name)
             if s is None:
-                limitations.append(f"Inventory section `{name}` wasn't collected.")
+                limitations.append(f"Inventory section `{name}` was not collected.")
             elif s.get("status") != "ok":
                 limitations.append(f"Inventory section `{name}` failed: {s.get('error')}")
         g = sections.get("grants", {})
         if g.get("status") == "ok" and not g.get("available"):
-            limitations.append("Table access control grants weren't collected: " + g.get("reason", "") +
+            limitations.append("Table access control grants were not collected: " + g.get("reason", "") +
                                " If the workspace uses table access control, run the `grants` section on a cluster "
                                "with table access control.")
         if sections.get("dbfs", {}).get("truncated"):
             limitations.append("DBFS root sizes are truncated at `dbfs_max_entries` entries.")
     else:
         limitations.append("No inventory: Hive metastore tables, grants, mounts, DBFS usage, job activity, "
-                           "secret scope backends, and MLflow objects weren't assessed.")
+                           "secret scope backends, and MLflow objects were not assessed.")
 
     suppress = {"MNT-001"} if sections.get("mounts", {}).get("status") == "ok" else set()
     resources: list[Resource] = []
@@ -954,7 +955,7 @@ def run(args) -> dict:
             limitations.append("Runtime versions were not checked against the versions that the new workspace "
                                "offers (DBR-003, DBR-004). For the readiness check, use --new-spark-versions.")
     else:
-        limitations.append("No exporter output: clusters, jobs, policies, permissions, and code weren't assessed.")
+        limitations.append("No exporter output: clusters, jobs, policies, permissions, and code were not assessed.")
 
     if sections:
         inv_findings, locations = analyze_inventory(sections, manifests, bool(args.export_dir))
@@ -983,9 +984,9 @@ def run(args) -> dict:
         "node_type_source": rules.new_node_types_source or "virtual network encryption series in rules.toml",
         "spark_version_source": rules.spark_versions_source or "",
         "limitations": limitations + [
-            "Unqualified table names in code (for example `SELECT * FROM sales`) aren't detected.",
-            "Storage account permissions in Azure (RBAC and ACLs) aren't assessed.",
-            "Systems outside the workspace that call it, such as Azure Data Factory, aren't assessed.",
+            "Unqualified table names in code (for example `SELECT * FROM sales`) are not detected.",
+            "Storage account permissions in Azure (RBAC and ACLs) are not assessed.",
+            "Systems outside the workspace that call it, such as Azure Data Factory, are not assessed.",
         ],
     }
     assessed = ({"export", "code"} if args.export_dir else set()) | ({"inventory"} if args.inventory_dir else set())
@@ -1013,13 +1014,17 @@ def main(argv=None):
                         help="Comma-separated migration stages whose rules --fail-on checks (default: all). For "
                              "example, 1 checks that the stage 1 fixes in the legacy workspace are complete.")
     parser.add_argument("--allow", action="append", default=[], metavar="RULE_ID",
-                        help="Rule that doesn't fail the check, for an accepted exception. Can be repeated.")
+                        help="Rule that does not fail the check, for an accepted exception. Can be repeated.")
     args = parser.parse_args(argv)
     if not args.export_dir and not args.inventory_dir:
         parser.error("pass --export-dir, --inventory-dir, or both")
     for p in (args.export_dir, args.inventory_dir):
         if p and not p.is_dir():
-            parser.error(f"{p} isn't a directory")
+            parser.error(f"{p} is not a directory")
+    try:  # Read the input files here, so that a missing or bad file is a usage error (exit code 2).
+        Rules(args.rules, args.new_node_types, args.new_spark_versions)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        parser.error(f"cannot read the rules or the lists of the new workspace: {e}")
     stages = None
     if args.fail_on:
         try:

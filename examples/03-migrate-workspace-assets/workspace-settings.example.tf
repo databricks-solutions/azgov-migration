@@ -33,11 +33,11 @@ resource "databricks_disable_legacy_access_setting" "this" {
 
 resource "databricks_workspace_conf" "this" {
   custom_config = {
-    # Don't allow legacy global and cluster-named init scripts.
+    # Do not allow legacy global and cluster-named init scripts.
     "enableDeprecatedGlobalInitScripts"       = false
     "enableDeprecatedClusterNamedInitScripts" = false
 
-    # Limit the lifetime of personal access tokens, if they're allowed in the new workspace.
+    # Limit the lifetime of personal access tokens, if they are allowed in the new workspace.
     "maxTokenLifetimeDays" = "90"
 
     # Allow IP access lists, if the workspace uses them.

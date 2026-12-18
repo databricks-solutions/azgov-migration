@@ -5,7 +5,7 @@ A deterministic assessment of a legacy workspace. See
 
 | File | Purpose |
 |---|---|
-| `notebooks/inventory_notebook.py` | Databricks notebook (Databricks Runtime 13.3 LTS or above) that collects what the exporter doesn't export. |
+| `notebooks/inventory_notebook.py` | Databricks notebook (Databricks Runtime 13.3 LTS or above) that collects what the exporter does not export. |
 | `azgov_migration/assess.py` | Applies the rules to the exporter output and the inventory, and writes the report. Needs Python 3.11 or later, and only the standard library. |
 | `azgov_migration/hcl.py` | Reads the Terraform code that the exporter writes. |
 | `azgov_migration/rules.toml` | Rules, severities, effort weights, code patterns, and supported node types. |

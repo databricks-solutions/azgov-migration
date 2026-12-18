@@ -58,11 +58,11 @@ The exporter runs at least three times for each workspace, and each run has a di
 
 | Export | Step | Purpose |
 |---|---|---|
-| Assessment export | 1.2 | Find what has to change, and build the mapping tables and modify scripts. Don't apply it. |
+| Assessment export | 1.2 | Find what has to change, and build the mapping tables and modify scripts. Do not apply it. |
 | Migration export | 3.1 | The assets to apply to the new workspace, after the stage 1 fixes. |
 | Final export | 5.3 | The changes made in the legacy workspace since the migration export, applied during the change freeze. |
 
-Don't apply an earlier export: the stage 1 fixes and ordinary changes in the legacy workspace make it out of date.
+Do not apply an earlier export: the stage 1 fixes and ordinary changes in the legacy workspace make it out of date.
 Reuse the mapping tables and modify scripts instead, so you can run the same modify step on each new export.
 
 ## Plan the migration
@@ -77,7 +77,7 @@ Reuse the mapping tables and modify scripts instead, so you can run the same mod
 |---|---|---|---|
 | 1.1 | Set up the machine, the exporter, the identity for the migration, and a profile for the legacy workspace. | [Set up your environment](03-migrate-workspace-assets/01-setup.md) | The checklist on the setup page is complete. |
 | 1.2 | Run the assessment: the export, the inventory, and `assess.py`. | [Assess the legacy workspace](01-prepare-legacy-workspace/01-assess.md) | You have `report.md`, `findings.csv`, and `external_locations.csv`. |
-| 1.3 | Review the report with the workspace owner. Decide which jobs and folders to leave out (for example, inactive jobs in `ACT-001`). Decide which all-purpose clusters to create again in the new workspace (`CLU-001`), because the export for the migration doesn't include them. Record accepted exceptions. | [Limit the export](03-migrate-workspace-assets/02-export.md#limit-the-export), [Do not export all-purpose clusters](03-migrate-workspace-assets/02-export.md#do-not-export-all-purpose-clusters) | The scope and the exceptions are written down. |
+| 1.3 | Review the report with the workspace owner. Decide which jobs and folders to leave out (for example, inactive jobs in `ACT-001`). Decide which all-purpose clusters to create again in the new workspace (`CLU-001`), because the export for the migration does not include them. Record accepted exceptions. | [Limit the export](03-migrate-workspace-assets/02-export.md#limit-the-export), [Do not export all-purpose clusters](03-migrate-workspace-assets/02-export.md#do-not-export-all-purpose-clusters) | The scope and the exceptions are written down. |
 | 1.4 | Fix the stage 1 findings in the legacy workspace: upgrade to Databricks Runtime 13.3 LTS or above (`DBR-001`), move init scripts, libraries, and files out of DBFS (`INIT-001`, `LIB-001`, `DBFS-001`), rebuild egg libraries as wheels (`LIB-002`), and move tables out of the DBFS root (`TBL-001`). | [Migration approach](../README.md#migration-approach), stage 1 | The workloads run in the legacy workspace after the changes. |
 | 1.5 | From the assessment export, build the mapping tables and modify scripts for stage 3: node types, service principal application IDs, user names, groups, and Azure Key Vault-backed secret scopes. Test the scripts on a copy of the assessment export. | [Modify the exported Terraform](03-migrate-workspace-assets/03-modify.md) | The scripts run without manual edits. |
 | 1.6 | Run the assessment again, and check that no stage 1 blockers remain: `assess.py ... --fail-on blocker --stages 1`. | [Assess the legacy workspace](01-prepare-legacy-workspace/01-assess.md) | The check exits with code 0. |
@@ -89,7 +89,7 @@ Reuse the mapping tables and modify scripts instead, so you can run the same mod
 | 2.1 | Deploy the new workspace, its networking (with virtual network encryption), and Unity Catalog. | [Security Reference Architecture](https://github.com/databricks/terraform-databricks-sra/tree/main/azure). *Guide to be added.* | The workspace and the metastore exist. |
 | 2.2 | Configure the settings of the new workspace in code, not from the legacy export. | [`workspace-settings.example.tf`](../examples/03-migrate-workspace-assets/workspace-settings.example.tf) | The settings are applied. |
 | 2.3 | Create or map the users, groups, and service principals. Create a storage credential and an external location for each storage root in `external_locations.csv`, and a volume for the artifacts moved out of DBFS. Add the identity for the migration as a workspace admin, with a Git credential. | *Guide to be added.* | Every principal and storage root in the mapping tables exists in the new environment. |
-| 2.4 | Save the node types and the runtime versions of the new workspace: `databricks clusters list-node-types --profile new --output json > node-types-new.json` and `databricks clusters spark-versions --profile new --output json > spark-versions-new.json`. Update the node type mapping if a mapped node type is not available. | [Map node types](03-migrate-workspace-assets/03-modify.md#map-node-types) | Every mapped node type has an empty `node_info`. |
+| 2.4 | Save the node types and the runtime versions of the new workspace to `lists/`: `databricks bundle run lists -t new -p new`, or `databricks clusters list-node-types --profile new --output json > lists/node-types-new.json` and `databricks clusters spark-versions --profile new --output json > lists/spark-versions-new.json`. Update the node type mapping if a mapped node type is not available. | [Map node types](03-migrate-workspace-assets/03-modify.md#map-node-types) | Every mapped node type has an empty `node_info`. |
 
 ## Stage 3: Migrate workspace assets
 
@@ -97,9 +97,9 @@ Reuse the mapping tables and modify scripts instead, so you can run the same mod
 |---|---|---|---|
 | 3.1 | Export the legacy workspace again, with the scope from step 1.3. | [Export the legacy workspace](03-migrate-workspace-assets/02-export.md) | The export completes, with only the expected errors. |
 | 3.2 | Copy the export, and run the modify scripts from step 1.5 on the copy. | [Modify the exported Terraform](03-migrate-workspace-assets/03-modify.md) | The scripts run without errors. |
-| 3.3 | Run the readiness check on the modified copy: `assess.py --export-dir modified --new-node-types node-types-new.json --new-spark-versions spark-versions-new.json --fail-on blocker`. Add `--allow <rule ID>` for each exception accepted in step 1.3. If the check fails, fix the modify scripts, not the copy, and repeat from step 3.2. | [Assess the legacy workspace](01-prepare-legacy-workspace/01-assess.md) | The check exits with code 0. |
+| 3.3 | Run the readiness check on the modified copy: `assess.py --export-dir modified --new-node-types lists/node-types-new.json --new-spark-versions lists/spark-versions-new.json --fail-on blocker`. Add `--allow <rule ID>` for each exception accepted in step 1.3. If the check fails, fix the modify scripts, not the copy, and repeat from step 3.2. | [Assess the legacy workspace](01-prepare-legacy-workspace/01-assess.md) | The check exits with code 0. |
 | 3.4 | Run `terraform init` and `terraform plan` against the new workspace with provider 1.143.0, review the plan, then run `terraform apply`. | *Guide to be added.* | The apply completes. |
-| 3.5 | Keep job schedules paused until the cutover, so jobs don't run in both workspaces. | [Common changes](03-migrate-workspace-assets/03-modify.md#common-changes) | No job in the new workspace has an active schedule. |
+| 3.5 | Keep job schedules paused until the cutover, so jobs do not run in both workspaces. | [Common changes](03-migrate-workspace-assets/03-modify.md#common-changes) | No job in the new workspace has an active schedule. |
 
 ## Stage 4: Migrate data to Unity Catalog
 

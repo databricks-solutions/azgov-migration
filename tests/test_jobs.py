@@ -86,6 +86,8 @@ if profile == "broken" and args[:3] == ["bundle", "run", "inventory"]:
 if args[:2] == ["fs", "cp"]:
     assert args[4].endswith("/inventory"), args
     shutil.copytree(os.environ["FAKE_INVENTORY"], args[5])
+if args[:2] == ["fs", "rm"] and profile == "legacy-hr":
+    sys.exit(1)  # the delete fails in this workspace
 if args[:3] == ["bundle", "run", "export"]:
     name = next(a[len("--var=export_name="):] for a in args if a.startswith("--var=export_name="))
     shutil.copytree(os.environ["FAKE_EXPORT"], os.path.join(os.getcwd(), "export", name))
@@ -93,7 +95,7 @@ if args[:3] == ["bundle", "run", "export"]:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a script")
-def test_run_assessments(tmp_path, monkeypatch, inventory_dir):
+def test_run_assessments(tmp_path, monkeypatch, capsys, inventory_dir):
     cli = tmp_path / "fake-databricks"
     cli.write_text(FAKE_CLI)
     cli.chmod(0o755)
@@ -109,18 +111,22 @@ def test_run_assessments(tmp_path, monkeypatch, inventory_dir):
                           "hr,legacy-hr,dbfs:/custom/root/,,,\n"
                           "ops,broken,,,,\n")
     out = tmp_path / "out"
+    shutil.copytree(make_reports(tmp_path)[0], out / "ops")  # the report of an earlier run that passed
     code = run_assessments.main([str(workspaces), "--out", str(out), "--work-dir", str(tmp_path / "work"),
                                  "--parallel", "3", "--destroy", "--cli", str(cli), "--exporter-binary", "exporter",
                                  "--new-node-types", str(node_types)])
     assert code == 1  # ops failed
+    printed = capsys.readouterr().out
+    assert "hr: ok (delete dbfs:/custom/root/inventory in the workspace yourself)" in printed
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     by_ws = {}
     for c in calls:
         by_ws.setdefault(Path(c["cwd"]).parent.name, []).append(c["args"])
     assert [a[:3] for a in by_ws["finance"]] == [["bundle", "deploy", "-t"], ["bundle", "run", "inventory"],
-                                                 ["fs", "cp", "-r"], ["bundle", "run", "export"],
+                                                 ["fs", "cp", "-r"], ["fs", "rm", "-r"], ["bundle", "run", "export"],
                                                  ["bundle", "destroy", "-t"]]
-    deploy, run_, _, export = by_ws["finance"][:4]
+    deploy, run_, _, remove, export = by_ws["finance"][:5]
+    assert remove[3:] == ["dbfs:/FileStore/azgov-migration/assessment/inventory", "-p", "legacy-finance"]
     assert "--var=node_type_id=Standard_DS4_v2" in deploy
     assert run_[-1] == "assessment_root=dbfs:/FileStore/azgov-migration/assessment,collect_grants=true"
     assert "--var=export_name=finance" in export and "--var=export_compute=true" in export
@@ -136,4 +142,18 @@ def test_run_assessments(tmp_path, monkeypatch, inventory_dir):
     assert len(summary["sources"]) == 2  # the export and the inventory
     assert summary["node_type_source"] == "node-types-new.json"
     assert (out / "portfolio" / "portfolio.md").exists()
-    assert sorted(p.name for p in out.iterdir()) == ["finance", "hr", "portfolio"]
+    assert sorted(p.name for p in out.iterdir()) == ["finance", "hr", "portfolio"]  # no old report of ops
+    with open(out / "portfolio" / "workspaces.csv") as f:
+        assert {r["workspace"] for r in csv.DictReader(f)} == {"finance", "hr"}
+
+
+def test_run_assessments_with_a_cli_that_does_not_start(tmp_path, capsys):
+    workspaces = tmp_path / "workspaces.csv"
+    workspaces.write_text("name,profile\nfinance,legacy-finance\n")
+    out = tmp_path / "out"
+    code = run_assessments.main([str(workspaces), "--out", str(out), "--work-dir", str(tmp_path / "work"),
+                                 "--cli", str(tmp_path / "no-such-cli")])
+    assert code == 1
+    printed = capsys.readouterr().out
+    assert "finance: failed:" in printed and "no-such-cli could not start" in printed
+    assert not (out / "portfolio").exists()

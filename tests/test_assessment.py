@@ -752,3 +752,37 @@ resource "databricks_service_principal" "managed" {
         ("main.tf:1", "application_id = 11111111-2222-3333-4444-555555555555"),
         ("main.tf:5", "application_id = not set"),
     ]
+
+
+def test_a_list_file_that_cannot_be_read_is_an_input_error(tmp_path, capsys):
+    not_json = tmp_path / "not-json.json"
+    not_json.write_text("not json")
+    wrong_shape = tmp_path / "wrong-shape.json"
+    wrong_shape.write_text(json.dumps({"node_types": ["Standard_E8ds_v5"]}))
+    for path in (tmp_path / "missing.json", not_json, wrong_shape):
+        with pytest.raises(SystemExit) as e:
+            assess.main(["--export-dir", str(FIXTURES / "legacy_export"), "--new-node-types", str(path),
+                         "--out", str(tmp_path / "report")])
+        assert e.value.code == 2, path.name
+        assert "cannot read the rules or the lists of the new workspace" in capsys.readouterr().err
+    assert not (tmp_path / "report").exists()
+
+
+def test_auto_runtime_versions_can_be_read(tmp_path):
+    export = write_export(tmp_path, r"""resource "databricks_cluster" "auto" {
+  cluster_name       = "auto"
+  spark_version      = "auto:latest-lts"
+  node_type_id       = "Standard_E8ds_v6"
+  data_security_mode = "LEGACY_SINGLE_USER"
+}
+resource "databricks_cluster" "ref" {
+  cluster_name       = "ref"
+  spark_version      = var.spark_version
+  node_type_id       = "Standard_E8ds_v6"
+  data_security_mode = "SINGLE_USER"
+}
+""")
+    _, rows = run_assess(tmp_path, "--export-dir", str(export), *lists(tmp_path, "Standard_E8ds_v6"))
+    assert sorted((r["rule_id"], r["object_name"]) for r in rows if r["rule_id"].startswith("DBR-")) == [
+        ("DBR-002", "ref")]  # only the expression cannot be read
+    assert [r["object_name"] for r in rows if r["rule_id"] == "ACCESS-001"] == ["auto"]  # the other checks still run

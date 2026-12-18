@@ -22,8 +22,11 @@ open(os.path.join(directory, "args.json"), "w").write(json.dumps({"args": args, 
 """
 
 FAKE_CLI = """#!/usr/bin/env python3
-import json, sys
+import json, os, sys
 args = sys.argv[1:]
+if os.environ.get("FAKE_CLI_ENV_LOG"):  # the DATABRICKS_* variables that reach the CLI
+    with open(os.environ["FAKE_CLI_ENV_LOG"], "a") as f:
+        f.write(json.dumps({k: v for k, v in os.environ.items() if k.startswith("DATABRICKS_")}) + "\\n")
 if args[:2] == ["secrets", "list-scopes"]:
     print(json.dumps([{"name": "kv", "backend_type": "AZURE_KEYVAULT"}]))
 elif args[:2] == ["clusters", "spark-versions"]:
@@ -103,8 +106,14 @@ def test_export_for_the_assessment_has_all_purpose_clusters(bundle):
 def test_lists(bundle):
     p = run_script(bundle, "lists", DATABRICKS_BUNDLE_TARGET="legacy")
     assert p.returncode == 2 and "target new" in p.stderr
-    p = run_script(bundle, "lists", DATABRICKS_BUNDLE_TARGET="new", DATABRICKS_CONFIG_PROFILE="new")
+    p = run_script(bundle, "lists", DATABRICKS_BUNDLE_TARGET="new")
+    assert p.returncode == 2 and "profile" in p.stderr
+    env_log = bundle.parent / "cli-env.jsonl"
+    p = run_script(bundle, "lists", DATABRICKS_BUNDLE_TARGET="new", DATABRICKS_CONFIG_PROFILE="new",
+                   DATABRICKS_HOST="https://wrong.example.com", FAKE_CLI_ENV_LOG=str(env_log))
     assert p.returncode == 0, p.stderr
+    calls = [json.loads(line) for line in env_log.read_text().splitlines()]
+    assert len(calls) == 2 and all(c == {"DATABRICKS_CONFIG_PROFILE": "new"} for c in calls)  # only the profile
     assert json.loads((bundle / "lists" / "spark-versions-new.json").read_text())["versions"]
     assert json.loads((bundle / "lists" / "node-types-new.json").read_text())["node_types"]
 
