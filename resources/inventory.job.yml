@@ -1,0 +1,65 @@
+# The inventory job, for the target legacy.
+targets:
+  legacy:
+    resources:
+      jobs:
+        inventory:
+          name: azgov-migration-inventory
+          description: >-
+            Legacy workspace inventory for the Azure Government migration. Collects what the exporter does not export,
+            and writes it to the inventory folder in assessment_root. The export and assess.py run on your computer.
+          max_concurrent_runs: 1
+
+          parameters:
+            - name: assessment_root
+              default: ${var.assessment_root}
+            - name: collect_grants
+              # Set to true if the workspace uses table access control. The grants task needs a cluster with table
+              # access control, which fails to start if table access control is not enabled in the workspace.
+              default: "false"
+
+          job_clusters:
+            - job_cluster_key: main
+              new_cluster:
+                spark_version: ${var.spark_version}
+                node_type_id: ${var.node_type_id}
+                num_workers: 0
+                data_security_mode: LEGACY_SINGLE_USER_STANDARD
+                spark_conf:
+                  spark.databricks.cluster.profile: singleNode
+                  spark.master: local[*]
+                custom_tags:
+                  ResourceClass: SingleNode
+            - job_cluster_key: table_acl
+              new_cluster:
+                spark_version: ${var.spark_version}
+                node_type_id: ${var.node_type_id}
+                num_workers: 1 # SHOW GRANTS needs a worker
+                data_security_mode: LEGACY_TABLE_ACL
+
+          tasks:
+            - task_key: inventory
+              job_cluster_key: main
+              notebook_task:
+                notebook_path: ../src/notebooks/inventory_notebook.py
+                base_parameters:
+                  output_path: "{{job.parameters.assessment_root}}/inventory"
+                  sections: all
+
+            - task_key: check_grants
+              condition_task:
+                op: EQUAL_TO
+                left: "{{job.parameters.collect_grants}}"
+                right: "true"
+
+            - task_key: grants
+              depends_on:
+                - task_key: check_grants
+                  outcome: "true"
+                - task_key: inventory # runs after inventory, so its grants.json replaces the one that inventory wrote
+              job_cluster_key: table_acl
+              notebook_task:
+                notebook_path: ../src/notebooks/inventory_notebook.py
+                base_parameters:
+                  output_path: "{{job.parameters.assessment_root}}/inventory"
+                  sections: grants

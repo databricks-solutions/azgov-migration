@@ -1,0 +1,11 @@
+# The dashboard of the assessment tables, for the target new.
+targets:
+  new:
+    resources:
+      dashboards:
+        assessment_status:
+          display_name: azgov-migration assessment
+          file_path: ../dashboards/status.lvdash.json
+          warehouse_id: ${var.warehouse_id}
+          dataset_catalog: ${var.catalog}
+          dataset_schema: ${resources.schemas.migration.name}

@@ -1,0 +1,98 @@
+# The bundle of the migration tooling. Run the commands from the root of the repository. No target sets a workspace
+# host: select the workspace with a profile.
+#
+# Target legacy: the inventory job for a legacy workspace (stage 1). The same bundle deploys to any number of legacy
+# workspaces. Deploy and run it as the identity for the migration, a workspace admin. The job runs as the identity
+# that deploys it. The export and assess.py run on your computer. See docs/01-prepare-legacy-workspace/01-assess.md.
+#
+#   databricks bundle deploy -t legacy -p <profile>
+#   databricks bundle run inventory -t legacy -p <profile>
+#
+# Target new: tables and a dashboard in the new workspace, from the JSON Lines files that assess.py writes to
+# out/<workspace>/, and the skills for Genie Code. See the README and skills/README.md.
+#
+#   databricks bundle deploy -t new -p <profile> --var catalog=<catalog>
+#   databricks bundle run load -t new -p <profile> --var catalog=<catalog>
+#
+# Scripts (they run on your computer, with the profile of the command; the code is in scripts/):
+#
+#   databricks bundle run export -t legacy -p <profile> --var export_name=<name>   # export into export/<name>/
+#   databricks bundle run lists -t new -p <profile>                              # lists of the new workspace
+
+bundle:
+  name: azgov-migration
+
+include:
+  - resources/*.yml
+
+variables:
+  # Target legacy
+  assessment_root:
+    description: Folder for the output of the inventory job, in its inventory folder. Any path that dbutils.fs can write.
+    default: dbfs:/FileStore/azgov-migration/assessment
+  spark_version:
+    description: Databricks Runtime for the job clusters. Must be 13.3 LTS or above and available in the workspace.
+    default: 15.4.x-scala2.12
+  node_type_id:
+    description: Node type for the job clusters. Must be available in the legacy workspace.
+    default: Standard_DS3_v2
+  # Target new. A variable with no default is required in every target, so these variables have defaults.
+  catalog:
+    description: The catalog for the assessment tables. The bundle creates a schema in it. Required for the target new.
+    default: ""
+  schema:
+    description: The schema for the assessment tables.
+    default: azgov_migration
+  warehouse_id:
+    description: The SQL warehouse for the dashboard. In the target new, the default is the warehouse with the name Serverless Starter Warehouse.
+    default: ""
+  # Scripts
+  export_name:
+    description: For the export script. The folder in export/ for this legacy workspace, for example its name.
+    default: ""
+  exporter_binary:
+    description: For the export script. The provider binary. The default is the binary that install-exporter.sh installs.
+    default: ""
+  export_compute:
+    description: For the export script. Set to true to also export all-purpose clusters, for the assessment. Do not apply such an export.
+    default: "false"
+
+# The scripts run on your computer, in the root of the bundle, with the profile of the command. Their code is in
+# scripts/.
+scripts:
+  export:
+    content: bash scripts/export.sh
+    env:
+      EXPORT_NAME: ${var.export_name}
+      EXPORTER_BINARY: ${var.exporter_binary}
+      EXPORT_COMPUTE: ${var.export_compute}
+  lists:
+    content: bash scripts/lists.sh
+
+targets:
+  legacy:
+    default: true
+    sync:
+      # Upload only the notebook that the inventory job runs. The sync obeys .gitignore, so the include is necessary for
+      # a copy of the bundle in a folder that Git ignores, for example the copies of run_assessments.py in
+      # .assessment-runs/.
+      paths:
+        - ./src/notebooks
+      include:
+        - src/notebooks/*.py
+  new:
+    mode: development
+    variables:
+      warehouse_id:
+        lookup:
+          warehouse: Serverless Starter Warehouse
+    sync:
+      # Upload the code of the load job and of the skills, and only the JSON Lines files of the assessment output.
+      # out/ is in .gitignore, so its files are uploaded only if they are included here. The exports are never
+      # uploaded.
+      paths:
+        - ./src/azgov_migration
+        - ./skills
+        - ./out
+      include:
+        - out/**/*.jsonl
