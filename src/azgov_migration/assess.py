@@ -255,9 +255,10 @@ def check_cluster_spec(rules: Rules, r: Resource, spec: hcl.Block, out: list[Fin
     if isinstance(spark_version, str):
         at = r.at(spec.line_of("spark_version"))
         dbr = parse_dbr(spark_version)
-        if dbr is None:
+        # The workspace selects the version of an auto: value, for example auto:latest-lts.
+        if dbr is None and not spark_version.startswith("auto:"):
             out.append(Finding("DBR-002", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
-        elif dbr < rules.min_dbr:
+        elif dbr is not None and dbr < rules.min_dbr:
             out.append(Finding("DBR-001", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
         elif not rules.version_offered(spark_version):
             out.append(Finding("DBR-003", r.type, r.display_name, at, f"{where}.spark_version = {spark_version}"))
