@@ -77,10 +77,11 @@ Before you deploy the job, make sure that:
    databricks bundle run inventory -t legacy -p legacy --params collect_grants=true
    ```
 
-3. Download the inventory:
+3. Download the inventory, and then delete it from the workspace:
 
    ```sh
    databricks fs cp -r dbfs:/FileStore/azgov-migration/assessment/inventory ./inventory -p legacy
+   databricks fs rm -r dbfs:/FileStore/azgov-migration/assessment/inventory -p legacy
    ```
 
 4. Remove the job and the bundle files when you no longer need them:
@@ -106,10 +107,11 @@ Before you deploy the job, make sure that:
    notebook only reads from the workspace and writes only to `output_path`.
 4. If the workspace uses table access control, run the notebook again on a cluster with table access control, with
    the `sections` parameter set to `grants`. Other clusters can't read table access control grants.
-5. Download the output:
+5. Download the output, and then delete it from the workspace:
 
    ```sh
    databricks fs cp -r dbfs:/FileStore/azgov-migration/inventory ./inventory --profile legacy
+   databricks fs rm -r dbfs:/FileStore/azgov-migration/inventory --profile legacy
    ```
 
 The notebook writes one JSON file per section and a manifest. If a section fails, for example because of a missing
@@ -185,9 +187,9 @@ secret scopes in the export.
 ## Assess many workspaces
 
 [`run_assessments.py`](../../src/azgov_migration/run_assessments.py) runs the steps for each workspace in a CSV file.
-For each workspace, it runs the inventory job, downloads the inventory, exports the workspace on your computer with the
-all-purpose clusters, and runs `assess.py`. Then [`aggregate.py`](../../src/azgov_migration/aggregate.py) combines the
-reports.
+For each workspace, it runs the inventory job, downloads the inventory and deletes it from the workspace, exports the
+workspace on your computer with the all-purpose clusters, and runs `assess.py`. Then
+[`aggregate.py`](../../src/azgov_migration/aggregate.py) combines the reports.
 
 1. Create a profile for each workspace in `~/.databrickscfg`. Each profile authenticates as the identity for the
    migration in that workspace. See [Configure authentication](../03-migrate-workspace-assets/01-setup.md#configure-authentication).

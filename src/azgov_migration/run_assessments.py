@@ -17,7 +17,7 @@ migration in that workspace. Empty values use the bundle defaults.
 For each workspace, in its own copy of the bundle in --work-dir/<name>/:
 
 1. Deploy the target legacy, and run the inventory job.
-2. Download the inventory.
+2. Download the inventory, and delete it from the workspace.
 3. Export the workspace on this computer with the export script, with all-purpose clusters.
 4. Run assess.py with the export and the inventory. The report goes to --out/<name>/.
 
@@ -104,6 +104,12 @@ def assess_workspace(ws: dict, args: argparse.Namespace, lists: list[str]) -> tu
                 run([cli, "fs", "cp", "-r", "--overwrite", f"{root}/inventory", str(inventory), "-p", profile],
                     bundle, log)
                 inputs = ["--inventory-dir", str(inventory)]
+                # The inventory is on this computer now. Delete it from the workspace: the default folder is in the
+                # DBFS root, which all users of the workspace can read.
+                try:
+                    run([cli, "fs", "rm", "-r", f"{root}/inventory", "-p", profile], bundle, log)
+                except RuntimeError:
+                    note = f" (delete {root}/inventory in the workspace yourself)"
             else:
                 note = f" (no inventory: download {root}/inventory, and run assess.py again)"
             shutil.rmtree(export, ignore_errors=True)
