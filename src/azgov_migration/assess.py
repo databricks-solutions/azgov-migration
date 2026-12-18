@@ -13,8 +13,8 @@ Usage:
   uv run src/azgov_migration/assess.py --export-dir export --inventory-dir inventory --out assessment-report
 
 Readiness check on the modified export before the apply (exits with code 3 if blockers remain):
-  uv run src/azgov_migration/assess.py --export-dir modified --new-node-types node-types-new.json --fail-on blocker \
-    --out readiness
+  uv run src/azgov_migration/assess.py --export-dir modified --new-node-types lists/node-types-new.json \
+    --new-spark-versions lists/spark-versions-new.json --fail-on blocker --out readiness
 """
 
 from __future__ import annotations

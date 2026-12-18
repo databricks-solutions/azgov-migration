@@ -149,7 +149,7 @@ To run the exporter yourself, use this command, and then
 directory:
 
 ```sh
-DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf -services=all,-settings,-wsconf -excludeRegex=azgov-migration -directory=export
+DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf -services=all,-settings,-wsconf -excludeRegex=azgov-migration -directory=export/<name>
 ```
 
 ### Step 3 (optional): Get the lists of the new workspace
@@ -159,8 +159,9 @@ does not check if the new workspace offers the runtime versions. If the new work
 it can start and the runtime versions that it offers:
 
 ```sh
-databricks clusters list-node-types --profile new --output json > node-types-new.json
-databricks clusters spark-versions --profile new --output json > spark-versions-new.json
+mkdir -p lists
+databricks clusters list-node-types --profile new --output json > lists/node-types-new.json
+databricks clusters spark-versions --profile new --output json > lists/spark-versions-new.json
 ```
 
 The `lists` script of the bundle saves the same lists to `lists/`: `databricks bundle run lists -t new -p new`.
@@ -173,8 +174,8 @@ Run the command from the root of your copy of this repository:
 uv run src/azgov_migration/assess.py \
   --export-dir export/<name> \
   --inventory-dir inventory \
-  --new-node-types node-types-new.json \
-  --new-spark-versions spark-versions-new.json \
+  --new-node-types lists/node-types-new.json \
+  --new-spark-versions lists/spark-versions-new.json \
   --workspace-name "<workspace name>" \
   --out assessment-report
 ```
@@ -230,7 +231,7 @@ The `reports` folder then contains a folder for each workspace and a `portfolio`
 To combine reports that you already have, run
 `uv run src/azgov_migration/aggregate.py reports/<name> ... --out reports/portfolio`.
 
-> [!TIP]
+> [!NOTE]
 > `summary.json` contains the workspace name (or URL), counts, and effort estimates, but no names of tables,
 > principals, or code, and no error messages. To track progress across customers, share `summary.json` instead of
 > the full report.
@@ -277,7 +278,7 @@ report in both cases.
 | When | Command | Checks |
 |---|---|---|
 | After the stage 1 fixes in the legacy workspace ([runbook](../runbook.md#stage-1-prepare-the-legacy-workspace) step 1.6) | `uv run src/azgov_migration/assess.py --export-dir export/<name> --inventory-dir inventory --fail-on blocker --stages 1` | No stage 1 blockers remain, such as old Databricks Runtime versions, DBFS init scripts, or tables in the DBFS root. |
-| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `uv run src/azgov_migration/assess.py --export-dir modified --new-node-types node-types-new.json --new-spark-versions spark-versions-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace cannot start, runtime versions that it does not offer, legacy access modes, or job tasks with a legacy cluster ID. |
+| Before the apply ([runbook](../runbook.md#stage-3-migrate-workspace-assets) step 3.3) | `uv run src/azgov_migration/assess.py --export-dir modified --new-node-types lists/node-types-new.json --new-spark-versions lists/spark-versions-new.json --fail-on blocker` | The modified export has no blockers, such as node types that the new workspace cannot start, runtime versions that it does not offer, legacy access modes, or job tasks with a legacy cluster ID. |
 
 A readiness check for stage 3 needs `--new-node-types` and `--new-spark-versions`. Without them, the check stops with
 an error, because the patterns in `rules.toml` can accept a node type that the new workspace cannot start, and only
