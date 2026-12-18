@@ -752,3 +752,17 @@ resource "databricks_service_principal" "managed" {
         ("main.tf:1", "application_id = 11111111-2222-3333-4444-555555555555"),
         ("main.tf:5", "application_id = not set"),
     ]
+
+
+def test_a_list_file_that_cannot_be_read_is_an_input_error(tmp_path, capsys):
+    not_json = tmp_path / "not-json.json"
+    not_json.write_text("not json")
+    wrong_shape = tmp_path / "wrong-shape.json"
+    wrong_shape.write_text(json.dumps({"node_types": ["Standard_E8ds_v5"]}))
+    for path in (tmp_path / "missing.json", not_json, wrong_shape):
+        with pytest.raises(SystemExit) as e:
+            assess.main(["--export-dir", str(FIXTURES / "legacy_export"), "--new-node-types", str(path),
+                         "--out", str(tmp_path / "report")])
+        assert e.value.code == 2, path.name
+        assert "cannot read the rules or the lists of the new workspace" in capsys.readouterr().err
+    assert not (tmp_path / "report").exists()

@@ -1020,6 +1020,10 @@ def main(argv=None):
     for p in (args.export_dir, args.inventory_dir):
         if p and not p.is_dir():
             parser.error(f"{p} isn't a directory")
+    try:  # Read the input files here, so that a missing or bad file is a usage error (exit code 2).
+        Rules(args.rules, args.new_node_types, args.new_spark_versions)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        parser.error(f"cannot read the rules or the lists of the new workspace: {e}")
     stages = None
     if args.fail_on:
         try:
