@@ -1,8 +1,5 @@
 # Modify the exported Terraform
 
-> [!NOTE]
-> This page is a stub. More detailed guidance and examples will be added.
-
 Modify the exported Terraform as needed for your environment. The changes that you need depend on your legacy
 workspace and on how you set up the new environment, so review the exported code before you apply it.
 

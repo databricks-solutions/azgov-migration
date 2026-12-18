@@ -1,8 +1,5 @@
 # Export the legacy workspace
 
-> [!NOTE]
-> This page is a stub. More detailed guidance will be added.
-
 Run the exporter against the legacy workspace. The exporter writes Terraform code for the workspace assets to a
 directory. Complete [Set up your environment](01-setup.md) first.
 
