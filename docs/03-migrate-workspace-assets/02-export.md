@@ -9,11 +9,13 @@ directory. Complete [Set up your environment](01-setup.md) first.
 ## Run the export
 
 ```sh
-DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf,-compute -services=all,-settings,-wsconf,-compute -directory=export
+DATABRICKS_CONFIG_PROFILE=legacy exporter -skip-interactive -listing=all,-settings,-wsconf,-compute -services=all,-settings,-wsconf,-compute -excludeRegex=azgov-migration -directory=export
 ```
 
 This command exports all supported assets except workspace settings and all-purpose clusters. It writes them to the
-`export` directory.
+`export` directory. The `-excludeRegex` option leaves out the job and the files of the inventory bundle of this
+repository, if that bundle is still in the legacy workspace. See
+[Assess the legacy workspace](../01-prepare-legacy-workspace/01-assess.md).
 
 The exporter adds each service in `-listing` to `-services`. To prevent the export of a service, remove it from both
 options.
