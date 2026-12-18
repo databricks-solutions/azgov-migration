@@ -173,7 +173,7 @@ The Azure CLI uses one cloud at a time. To switch back to Azure Commercial later
 
 The identity for the migration is a workspace admin in both workspaces, so treat its credentials as privileged:
 
-- Store the client secret in a secret manager, such as Azure Key Vault, and don't share it in chat or email.
+- Store the client secret in a secret manager, such as Azure Key Vault, and do not share it in chat or email.
 - When the migration of a workspace is complete, delete the client secret, remove the identity from the workspace
   admins of both workspaces, and remove the identity from the legacy workspace.
 - Treat the export directory as sensitive. It contains the source of every exported notebook, and if you use

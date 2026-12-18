@@ -51,7 +51,7 @@ Change these tasks before the apply. See [Modify the exported Terraform](03-modi
 
 These options make the export smaller:
 
-- `-last-active-days=<n>` skips jobs that haven't been active in the last `n` days.
+- `-last-active-days=<n>` skips jobs that have not been active in the last `n` days.
 - `-excludeRegex=<regex>` skips resources whose names match the regex. Not every resource type supports it, so check
   the export for the resources that you expect to skip.
 
@@ -81,14 +81,14 @@ does not contain secret values.
 
 ## Export again for the migration and the cutover
 
-Export the legacy workspace again for each apply. Don't apply an export from earlier in the migration, such as the
+Export the legacy workspace again for each apply. Do not apply an export from earlier in the migration, such as the
 export for the assessment:
 
 - The fixes that you make in the legacy workspace before the migration, such as Databricks Runtime upgrades and
-  moving files out of DBFS, aren't in an earlier export.
+  moving files out of DBFS, are not in an earlier export.
 - Users keep changing notebooks, jobs, and permissions in the legacy workspace until the cutover.
-- The `-incremental` option doesn't replace a full export. It detects changes only for notebooks and a few other
-  resource types, and it doesn't detect deleted clusters, jobs, and most other resources.
+- The `-incremental` option does not replace a full export. It detects changes only for notebooks and a few other
+  resource types, and it does not detect deleted clusters, jobs, and most other resources.
 
 Instead, reuse what you build from an earlier export: the mapping tables (node types, service principal application
 IDs, user names, and groups) and the scripts that make the changes in

@@ -5,15 +5,15 @@ assessment combines two sources:
 
 - **The exporter output.** It contains the assets that you migrate in stage 3: clusters, jobs, cluster policies,
   pipelines, groups, service principals, secret scopes, Git folders, and the source of notebooks and workspace files.
-- **The inventory notebook.** It collects what the exporter doesn't export: Hive metastore tables, views, and functions,
-  table access control grants, DBFS mounts, DBFS root usage, job activity, secret scope backends, global init scripts,
-  and MLflow objects.
+- **The inventory notebook.** It collects what the exporter does not export: Hive metastore tables, views, and
+  functions, table access control grants, DBFS mounts, DBFS root usage, job activity, secret scope backends, global
+  init scripts, and MLflow objects.
 
 [`assess.py`](../../src/azgov_migration/assess.py) applies the rules in
 [`rules.toml`](../../src/azgov_migration/rules.toml) to both sources and writes a report.
-The assessment doesn't use AI: the same inputs and rules always produce the same report.
+The assessment does not use AI: the same inputs and rules always produce the same report.
 
-The legacy environment doesn't offer Databricks SQL, Unity Catalog, or serverless compute, so the assessment uses only
+The legacy environment does not offer Databricks SQL, Unity Catalog, or serverless compute, so the assessment uses only
 the exporter, a notebook on classic compute, and the REST API.
 
 The inventory notebook runs in the legacy workspace. The export and `assess.py` run on your computer.
@@ -103,10 +103,10 @@ Before you deploy the job, make sure that:
 2. Create a cluster with Databricks Runtime 13.3 LTS or above, in single user or no isolation shared access mode.
    One worker is enough for most workspaces.
 3. Run the notebook on the cluster as the identity for the migration, which is a workspace admin. Set the
-   `output_path` parameter if you don't want to use the default, `dbfs:/FileStore/azgov-migration/inventory`. The
+   `output_path` parameter if you do not want to use the default, `dbfs:/FileStore/azgov-migration/inventory`. The
    notebook only reads from the workspace and writes only to `output_path`.
 4. If the workspace uses table access control, run the notebook again on a cluster with table access control, with
-   the `sections` parameter set to `grants`. Other clusters can't read table access control grants.
+   the `sections` parameter set to `grants`. Other clusters cannot read table access control grants.
 5. Download the output, and then delete it from the workspace:
 
    ```sh
@@ -261,7 +261,7 @@ The effort estimate multiplies the number of findings for each rule by an effort
 The weights in `rules.toml` are placeholders. Calibrate them with the results of real migrations before you use the
 estimate for planning.
 
-### What the assessment doesn't cover
+### What the assessment does not cover
 
 - Table names without a catalog or database in code, such as `SELECT * FROM sales`.
 - Storage account permissions in Azure (RBAC and ACLs), such as the permissions that credential passthrough users
@@ -284,8 +284,8 @@ A readiness check for stage 3 needs `--new-node-types` and `--new-spark-versions
 an error, because the patterns in `rules.toml` can accept a node type that the new workspace cannot start, and only
 the list of the new workspace shows the runtime versions that it offers.
 
-For an exception that you accept, such as a cluster that you'll fix by hand after the apply, add `--allow <rule ID>`.
-The readiness check doesn't check permissions of the identity for the migration, because the export doesn't contain
+For an exception that you accept, such as a cluster that you will fix by hand after the apply, add `--allow <rule ID>`.
+The readiness check does not check permissions of the identity for the migration, because the export does not contain
 them.
 
 ## Protect the output
