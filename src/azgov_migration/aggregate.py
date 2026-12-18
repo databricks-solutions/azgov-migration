@@ -98,14 +98,14 @@ def build(reports: list[dict]) -> dict[str, str]:
 
     total_hours = round(sum(row[5] for row in ws_rows), 1)
     md = ["# Assessment portfolio\n", f"{len(reports)} workspaces. Estimated effort: {total_hours} hours. The effort "
-          "weights are placeholders until they're calibrated.\n", "## Workspaces\n",
+          "weights are placeholders until they are calibrated.\n", "## Workspaces\n",
           "| " + " | ".join(ws_header[:9]) + " |", "|" + "---|" * 9]
     md += ["| " + " | ".join(str(v) for v in row[:9]) + " |" for row in ws_rows]
     md += ["", "## Rules across workspaces\n", "| Rule | Findings | Workspaces |", "|---|---|---|"]
     md += [f"| {row[0]} | {row[1]} | {row[2]} |" for row in rule_rows]
     if node_rows:
         md += ["", "## Node types to map\n",
-               "Node types that don't support virtual network encryption, by number of findings.\n",
+               "Node types that do not support virtual network encryption, by number of findings.\n",
                "| Node type | Findings | Workspaces |", "|---|---|---|"]
         md += [f"| {row[0]} | {row[1]} | {row[2]} |" for row in node_rows]
     if shared_rows:
@@ -134,7 +134,7 @@ def main(argv=None) -> int:
         parser.error(f"no summary.json in: {', '.join(missing)}")
     names = [p.name for p in args.reports]
     if len(set(names)) != len(names):
-        parser.error("report folder names must be unique, because they're used as workspace names")
+        parser.error("report folder names must be unique, because they are used as workspace names")
     outputs = build([load(p) for p in args.reports])
     args.out.mkdir(parents=True, exist_ok=True)
     for name, content in outputs.items():

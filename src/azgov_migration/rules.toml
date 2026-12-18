@@ -12,7 +12,7 @@
 # Effort weights (effort_hours per finding, capped at effort_cap_hours per rule) are placeholders. Calibrate them with
 # the results of real migrations before you use the estimate for planning.
 
-version = "0.2.0"
+version = "0.2.1"
 docs_base_url = "https://github.com/databricks-solutions/azgov-migration/blob/main"
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -38,7 +38,7 @@ minimum = "13.3"
 # ----------------------------------------------------------------------------------------------------------------------
 [[rules]]
 id = "NODE-001"
-title = "Node type doesn't support virtual network encryption"
+title = "Node type does not support virtual network encryption"
 severity = "blocker"
 stage = 3
 source = "export"
@@ -49,7 +49,7 @@ recommendation = "Map the node type to a supported series with similar vCPUs and
 
 [[rules]]
 id = "NODE-002"
-title = "Cluster policy allows or sets a node type that doesn't support virtual network encryption"
+title = "Cluster policy allows or sets a node type that does not support virtual network encryption"
 severity = "blocker"
 stage = 3
 source = "export"
@@ -93,7 +93,7 @@ recommendation = "Upgrade to Databricks Runtime 13.3 LTS or above in the legacy 
 
 [[rules]]
 id = "DBR-002"
-title = "Databricks Runtime version can't be read"
+title = "Databricks Runtime version cannot be read"
 severity = "review"
 stage = 1
 source = "export"
@@ -221,7 +221,7 @@ source = "export"
 effort_hours = 1.0
 effort_cap_hours = 16
 doc = "README.md#migration-approach"
-recommendation = "Rebuild the library as a wheel. Databricks Runtime 14.0 and above don't support egg libraries."
+recommendation = "Rebuild the library as a wheel. Databricks Runtime 14.0 and above do not support egg libraries."
 
 [[rules]]
 id = "LIB-003"
@@ -253,7 +253,7 @@ stage = 3
 source = "export"
 effort_hours = 0.0
 doc = "docs/03-migrate-workspace-assets/03-modify.md#common-changes"
-recommendation = "Pause the job in the new workspace until the cutover, so it doesn't run in both workspaces."
+recommendation = "Pause the job in the new workspace until the cutover, so it does not run in both workspaces."
 
 [[rules]]
 id = "JOB-003"
@@ -408,7 +408,7 @@ source = "inventory"
 effort_hours = 0.5
 effort_cap_hours = 80
 doc = "README.md#migration-approach"
-recommendation = "Move the table data to external storage in the legacy workspace. The new environment can't read the legacy DBFS root."
+recommendation = "Move the table data to external storage in the legacy workspace. The new environment cannot read the legacy DBFS root."
 
 [[rules]]
 id = "TBL-002"
@@ -423,7 +423,7 @@ recommendation = "Register the table as an external table in Unity Catalog. Drop
 
 [[rules]]
 id = "TBL-003"
-title = "Table that isn't Delta"
+title = "Table that is not Delta"
 severity = "review"
 stage = 4
 source = "inventory"
@@ -456,7 +456,7 @@ recommendation = "Recreate the view in Unity Catalog after the tables that it re
 
 [[rules]]
 id = "TBL-006"
-title = "Table that couldn't be described"
+title = "Table that could not be described"
 severity = "review"
 stage = 4
 source = "inventory"
@@ -529,7 +529,7 @@ source = "inventory"
 effort_hours = 1.0
 effort_cap_hours = 4
 doc = "README.md#migration-approach"
-recommendation = "Legacy global init scripts in dbfs:/databricks/init don't run in the new environment. Replace them."
+recommendation = "Legacy global init scripts in dbfs:/databricks/init do not run in the new environment. Replace them."
 
 [[rules]]
 id = "SEC-002"
@@ -551,7 +551,7 @@ source = "inventory"
 effort_hours = 4.0
 effort_cap_hours = 4
 doc = "docs/03-migrate-workspace-assets/03-modify.md#known-gaps"
-recommendation = "The exporter doesn't migrate experiments. Decide whether you need the run history."
+recommendation = "The exporter does not migrate experiments. Decide whether you need the run history."
 
 [[rules]]
 id = "MLF-002"
@@ -659,7 +659,7 @@ source = "code"
 effort_hours = 0.5
 effort_cap_hours = 40
 doc = "docs/03-migrate-workspace-assets/03-modify.md#replace-credential-passthrough"
-recommendation = "Standard access mode (USER_ISOLATION) doesn't support RDD APIs. Use dedicated access mode or rewrite with DataFrames."
+recommendation = "Standard access mode (USER_ISOLATION) does not support RDD APIs. Use dedicated access mode or rewrite with DataFrames."
 pattern = '''(\bsc\.(parallelize|textFile|wholeTextFiles|broadcast|_jsc)|sparkContext\.|\.rdd\b)'''
 
 [[rules]]
